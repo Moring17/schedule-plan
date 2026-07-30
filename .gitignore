@@ -1,0 +1,49 @@
+﻿# --- Android / Kotlin ---
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# --- Node.js (后端) ---
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.env
+.env.local
+
+# --- Python (后端备选) ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.env/
+*.egg-info/
+.venv
+
+# --- IDE ---
+.vscode/
+*.swp
+*.swo
+*~
+.ntvs_analysis.dat
+
+# --- OS ---
+Thumbs.db
+Desktop.ini
+
+# --- 项目临时文件 ---
+*.log
+tmp/
+temp/

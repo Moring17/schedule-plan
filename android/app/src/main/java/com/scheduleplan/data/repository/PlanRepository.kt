@@ -5,6 +5,7 @@ import com.scheduleplan.data.local.dao.TagDao
 import com.scheduleplan.data.local.entity.PlanEntity
 import com.scheduleplan.data.local.entity.PlanTagCrossRef
 import com.scheduleplan.data.local.entity.PlanWithTags
+import com.scheduleplan.data.local.entity.TagEntity
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority

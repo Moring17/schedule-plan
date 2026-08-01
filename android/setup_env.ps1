@@ -2,7 +2,7 @@
 # Usage: .\setup_env.ps1
 # Run this before building the Android project.
 
-$ANDROID_HOME = "D:\Android\sdk"
+ $ANDROID_HOME = "D:\AndroidSDK\Android\sdk"
 
 # Set session-level environment variables
 $env:ANDROID_HOME = $ANDROID_HOME
@@ -26,7 +26,7 @@ if (Test-Path "$ANDROID_HOME\platform-tools\adb.exe") {
 # Create local.properties if needed
 $localProps = "$PSScriptRoot\local.properties"
 if (-not (Test-Path $localProps)) {
-    "sdk.dir=D\:\\Android\\sdk" | Out-File -FilePath $localProps -Encoding ascii
+    "sdk.dir=D\:\\AndroidSDK\\Android\\sdk" | Out-File -FilePath $localProps -Encoding ascii
     Write-Host "Created local.properties" -ForegroundColor Green
 }
 

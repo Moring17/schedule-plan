@@ -44,4 +44,10 @@ interface TagDao {
 
     @Query("UPDATE tags SET is_synced = 1 WHERE id IN (:ids)")
     suspend fun markAsSynced(ids: List<Long>)
+
+    @Query("SELECT * FROM tags WHERE server_id = :serverId LIMIT 1")
+    suspend fun getTagByServerId(serverId: Long): TagEntity?
+
+    @Query("UPDATE tags SET server_id = :serverId, is_synced = 1 WHERE id = :id")
+    suspend fun bindServerId(id: Long, serverId: Long)
 }

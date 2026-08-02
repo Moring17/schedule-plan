@@ -19,5 +19,8 @@ data class TagEntity(
     val sortOrder: Int = 0,
 
     @ColumnInfo(name = "is_synced")
-    val isSynced: Boolean = false
+    val isSynced: Boolean = false,
+
+    @ColumnInfo(name = "server_id")
+    val serverId: Long? = null
 )

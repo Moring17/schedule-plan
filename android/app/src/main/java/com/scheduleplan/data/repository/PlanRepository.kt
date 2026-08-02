@@ -6,22 +6,28 @@ import com.scheduleplan.data.local.entity.PlanEntity
 import com.scheduleplan.data.local.entity.PlanTagCrossRef
 import com.scheduleplan.data.local.entity.PlanWithTags
 import com.scheduleplan.data.local.entity.TagEntity
+import com.scheduleplan.data.remote.ApiService
+import com.scheduleplan.data.remote.dto.PlanDto
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
 import com.scheduleplan.domain.model.Tag
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class PlanRepository @Inject constructor(
     private val planDao: PlanDao,
-    private val tagDao: TagDao
+    private val tagDao: TagDao,
+    private val apiService: ApiService
 ) {
 
     fun getAllPlans(): Flow<List<Plan>> =
@@ -58,10 +64,12 @@ class PlanRepository @Inject constructor(
                 tagDao.insertCrossRef(PlanTagCrossRef(planId = planId, tagId = tag.id))
             }
         }
+        pushCreateToServer(plan, planId)
         return planId
     }
 
     suspend fun updatePlan(plan: Plan) {
+        val existing = planDao.getPlanEntityById(plan.id)
         val entity = PlanEntity(
             id = plan.id,
             title = plan.title,
@@ -71,7 +79,8 @@ class PlanRepository @Inject constructor(
             priority = plan.priority.value,
             status = plan.status.label,
             isSynced = false,
-            createdAt = plan.createdAt.toEpochMillis(),
+            serverId = existing?.serverId,
+            createdAt = existing?.createdAt ?: plan.createdAt.toEpochMillis(),
             updatedAt = System.currentTimeMillis(),
             deletedAt = plan.deletedAt?.toEpochMillis()
         )
@@ -83,12 +92,195 @@ class PlanRepository @Inject constructor(
                 tagDao.insertCrossRef(PlanTagCrossRef(planId = plan.id, tagId = tag.id))
             }
         }
+        val serverId = existing?.serverId
+        if (serverId != null) {
+            pushUpdateToServer(plan, serverId)
+        } else {
+            pushCreateToServer(plan, plan.id)
+        }
     }
 
     suspend fun deletePlan(id: Long) {
+        val entity = planDao.getPlanEntityById(id)
         val now = System.currentTimeMillis()
         planDao.softDeletePlan(id, now, now)
+        entity?.serverId?.let { serverId ->
+            runCatching {
+                val response = apiService.deletePlan(serverId)
+                if (!response.isSuccessful) {
+                    throw IOException("删除失败: HTTP ${response.code()}")
+                }
+            }
+        }
     }
+
+    /**
+     * 从后端全量拉取计划与标签并合并进本地 Room。
+     * 本地已同步行按 server_id 更新，未同步的离线数据保留。
+     */
+    suspend fun syncFromServer() {
+        val planResponse = apiService.getPlans(page = 1, pageSize = 100)
+        if (!planResponse.isSuccessful) {
+            throw IOException("拉取计划失败: HTTP ${planResponse.code()}")
+        }
+        val planList = planResponse.body()?.data.orEmpty()
+
+        val tagResponse = apiService.getTags()
+        val tagList = if (tagResponse.isSuccessful) {
+            tagResponse.body()?.data.orEmpty()
+        } else {
+            emptyList()
+        }
+
+        val serverToLocalTagIds = mutableMapOf<Long, Long>()
+        tagList.forEach { dto ->
+            val serverId = dto.id ?: return@forEach
+            val existing = tagDao.getTagByServerId(serverId)
+            if (existing != null) {
+                val updated = existing.copy(
+                    name = dto.name,
+                    color = dto.color ?: existing.color,
+                    sortOrder = dto.sortOrder ?: existing.sortOrder,
+                    isSynced = true,
+                    serverId = serverId
+                )
+                tagDao.updateTag(updated)
+                serverToLocalTagIds[serverId] = existing.id
+            } else {
+                val localId = tagDao.insertTag(
+                    TagEntity(
+                        name = dto.name,
+                        color = dto.color ?: "#6366F1",
+                        sortOrder = dto.sortOrder ?: 0,
+                        isSynced = true,
+                        serverId = serverId
+                    )
+                )
+                serverToLocalTagIds[serverId] = localId
+            }
+        }
+
+        planList.forEach { dto ->
+            val serverId = dto.id ?: return@forEach
+            val remote = dto.toEntity(serverId)
+            val existing = planDao.getPlanByServerId(serverId)
+            val localId = if (existing != null) {
+                planDao.updatePlan(
+                    existing.copy(
+                        title = remote.title,
+                        description = remote.description,
+                        startTime = remote.startTime,
+                        endTime = remote.endTime,
+                        priority = remote.priority,
+                        status = remote.status,
+                        isSynced = true,
+                        serverId = serverId,
+                        createdAt = remote.createdAt,
+                        updatedAt = remote.updatedAt
+                    )
+                )
+                existing.id
+            } else {
+                planDao.insertPlan(remote.copy(id = 0, serverId = serverId))
+            }
+
+            tagDao.deleteCrossRefsByPlanId(localId)
+            dto.tagIds.orEmpty().forEach { tagServerId ->
+                serverToLocalTagIds[tagServerId]?.let { tagLocalId ->
+                    tagDao.insertCrossRef(PlanTagCrossRef(planId = localId, tagId = tagLocalId))
+                }
+            }
+        }
+    }
+
+    private suspend fun pushCreateToServer(plan: Plan, localId: Long) {
+        runCatching {
+            val response = apiService.createPlan(plan.toCreateDto())
+            if (response.isSuccessful) {
+                response.body()?.data?.id?.let { serverId ->
+                    planDao.bindServerId(localId, serverId)
+                }
+            }
+        }
+    }
+
+    private suspend fun pushUpdateToServer(plan: Plan, serverId: Long) {
+        runCatching {
+            val response = apiService.updatePlan(serverId, plan.toCreateDto())
+            if (response.isSuccessful) {
+                planDao.markAsSynced(listOf(plan.id))
+            } else {
+                throw IOException("更新失败: HTTP ${response.code()}")
+            }
+        }
+    }
+
+    private suspend fun Plan.toCreateDto(): PlanDto {
+        val tagServerIds = tags.mapNotNull { tag ->
+            tagDao.getTagById(tag.id)?.serverId
+        }
+        return PlanDto(
+            title = title,
+            description = description.ifBlank { null },
+            startTime = startTime?.toIsoString(),
+            endTime = endTime?.toIsoString(),
+            priority = priority.serverValue,
+            status = status.serverValue,
+            tagIds = tagServerIds
+        )
+    }
+
+    private fun PlanDto.toEntity(serverId: Long): PlanEntity = PlanEntity(
+        title = title,
+        description = description ?: "",
+        startTime = startTime?.parseIsoTime()?.toEpochMillis(),
+        endTime = endTime?.parseIsoTime()?.toEpochMillis(),
+        priority = priority.toPriorityValue(),
+        status = status.toStatusLabel(),
+        isSynced = true,
+        serverId = serverId,
+        createdAt = createdAt?.parseIsoTime()?.toEpochMillis() ?: System.currentTimeMillis(),
+        updatedAt = updatedAt?.parseIsoTime()?.toEpochMillis() ?: System.currentTimeMillis()
+    )
+
+    private val Priority.serverValue: String
+        get() = when (this) {
+            Priority.HIGH -> "high"
+            Priority.MEDIUM -> "medium"
+            Priority.LOW -> "low"
+        }
+
+    private fun String?.toPriorityValue(): Int = when (this) {
+        "high" -> Priority.HIGH.value
+        "low" -> Priority.LOW.value
+        else -> Priority.MEDIUM.value
+    }
+
+    private val PlanStatus.serverValue: String
+        get() = when (this) {
+            PlanStatus.PENDING -> "todo"
+            PlanStatus.IN_PROGRESS -> "in_progress"
+            PlanStatus.COMPLETED -> "done"
+            PlanStatus.CANCELLED -> "cancelled"
+        }
+
+    private fun String?.toStatusLabel(): String = when (this) {
+        "in_progress" -> PlanStatus.IN_PROGRESS.label
+        "done" -> PlanStatus.COMPLETED.label
+        "cancelled" -> PlanStatus.CANCELLED.label
+        else -> PlanStatus.PENDING.label
+    }
+
+    private fun String.parseIsoTime(): LocalDateTime =
+        runCatching { LocalDateTime.parse(this) }
+            .getOrElse {
+                OffsetDateTime.parse(this)
+                    .atZoneSameInstant(ZoneId.systemDefault())
+                    .toLocalDateTime()
+            }
+
+    private fun LocalDateTime.toIsoString(): String =
+        format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
     // --- 映射 ---
 

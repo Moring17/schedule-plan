@@ -1,5 +1,6 @@
 package com.scheduleplan.di
 
+import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.remote.ApiService
 import dagger.Module
 import dagger.Provides
@@ -16,8 +17,8 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
-    // 后端地址：本机局域网 IP，开发时按实际 IP 修改
-    private const val BASE_URL = "http://10.0.2.2:8000/api/v1/"
+    // 由构建配置注入：local.properties 中 apiBaseUrl 可覆盖
+    private const val BASE_URL = BuildConfig.API_BASE_URL
 
     @Provides
     @Singleton

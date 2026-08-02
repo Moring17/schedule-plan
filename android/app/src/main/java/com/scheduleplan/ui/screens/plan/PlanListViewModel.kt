@@ -9,13 +9,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class PlanListUiState(
     val plans: List<Plan> = emptyList(),
-    val isLoading: Boolean = false,
+    val isLoading: Boolean = true,
     val error: String? = null
 )
 
@@ -33,11 +32,28 @@ class PlanListViewModel @Inject constructor(
 
     fun loadPlans() {
         viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(
+                isLoading = _uiState.value.plans.isEmpty(),
+                error = null
+            )
+            runCatching { planRepository.syncFromServer() }
+                .onFailure {
+                    _uiState.value = _uiState.value.copy(
+                        error = "无法连接服务器，显示本地数据"
+                    )
+                }
             planRepository.getAllPlans()
-                .onStart { _uiState.value = _uiState.value.copy(isLoading = true) }
-                .catch { e -> _uiState.value = PlanListUiState(error = e.message) }
+                .catch { e ->
+                    _uiState.value = _uiState.value.copy(
+                        error = e.message,
+                        isLoading = false
+                    )
+                }
                 .collect { plans ->
-                    _uiState.value = PlanListUiState(plans = plans)
+                    _uiState.value = _uiState.value.copy(
+                        plans = plans,
+                        isLoading = false
+                    )
                 }
         }
     }

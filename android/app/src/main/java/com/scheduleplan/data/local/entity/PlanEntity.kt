@@ -30,6 +30,9 @@ data class PlanEntity(
     @ColumnInfo(name = "is_synced")
     val isSynced: Boolean = false,
 
+    @ColumnInfo(name = "server_id")
+    val serverId: Long? = null,
+
     @ColumnInfo(name = "created_at")
     val createdAt: Long = System.currentTimeMillis(),
 

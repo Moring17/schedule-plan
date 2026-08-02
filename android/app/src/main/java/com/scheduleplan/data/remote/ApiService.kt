@@ -1,8 +1,8 @@
 package com.scheduleplan.data.remote
 
 import com.scheduleplan.data.remote.dto.ApiResponse
-import com.scheduleplan.data.remote.dto.PaginatedData
 import com.scheduleplan.data.remote.dto.PlanDto
+import com.scheduleplan.data.remote.dto.PlanListResponse
 import com.scheduleplan.data.remote.dto.SyncRequest
 import com.scheduleplan.data.remote.dto.SyncResponse
 import com.scheduleplan.data.remote.dto.TagDto
@@ -24,7 +24,7 @@ interface ApiService {
         @Query("page") page: Int = 1,
         @Query("page_size") pageSize: Int = 50,
         @Query("status") status: String? = null
-    ): Response<ApiResponse<PaginatedData<PlanDto>>>
+    ): Response<PlanListResponse>
 
     @POST("plans")
     suspend fun createPlan(@Body plan: PlanDto): Response<ApiResponse<PlanDto>>

@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -58,6 +61,15 @@ fun PlanListScreen(
         topBar = {
             TopAppBar(
                 title = { Text("计划管理") },
+                actions = {
+                    IconButton(onClick = { viewModel.loadPlans() }) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = "刷新",
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -81,12 +93,20 @@ fun PlanListScreen(
                         modifier = Modifier.align(Alignment.Center)
                     )
                 }
-                uiState.error != null -> {
-                    Text(
-                        text = uiState.error ?: "未知错误",
+                uiState.error != null && uiState.plans.isEmpty() -> {
+                    Column(
                         modifier = Modifier.align(Alignment.Center),
-                        color = MaterialTheme.colorScheme.error
-                    )
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = uiState.error ?: "未知错误",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Button(onClick = { viewModel.loadPlans() }) {
+                            Text("重试")
+                        }
+                    }
                 }
                 uiState.plans.isEmpty() -> {
                     Column(
@@ -107,17 +127,32 @@ fun PlanListScreen(
                     }
                 }
                 else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
-                    ) {
-                        items(uiState.plans, key = { it.id }) { plan ->
-                            PlanCard(
-                                plan = plan,
-                                onClick = { onNavigateToDetail(plan.id) },
-                                onDelete = { viewModel.deletePlan(plan.id) }
-                            )
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        if (uiState.error != null) {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                color = MaterialTheme.colorScheme.errorContainer
+                            ) {
+                                Text(
+                                    text = uiState.error ?: "",
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
+                        ) {
+                            items(uiState.plans, key = { it.id }) { plan ->
+                                PlanCard(
+                                    plan = plan,
+                                    onClick = { onNavigateToDetail(plan.id) },
+                                    onDelete = { viewModel.deletePlan(plan.id) }
+                                )
+                            }
                         }
                     }
                 }

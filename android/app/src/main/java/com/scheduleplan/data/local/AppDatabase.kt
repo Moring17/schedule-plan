@@ -14,7 +14,7 @@ import com.scheduleplan.data.local.entity.TagEntity
         TagEntity::class,
         PlanTagCrossRef::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

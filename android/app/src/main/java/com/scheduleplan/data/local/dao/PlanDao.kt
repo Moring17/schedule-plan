@@ -64,6 +64,15 @@ interface PlanDao {
     @Query("UPDATE plans SET is_synced = 1 WHERE id IN (:ids)")
     suspend fun markAsSynced(ids: List<Long>)
 
+    @Query("SELECT * FROM plans WHERE id = :id")
+    suspend fun getPlanEntityById(id: Long): PlanEntity?
+
+    @Query("SELECT * FROM plans WHERE server_id = :serverId LIMIT 1")
+    suspend fun getPlanByServerId(serverId: Long): PlanEntity?
+
+    @Query("UPDATE plans SET server_id = :serverId, is_synced = 1 WHERE id = :id")
+    suspend fun bindServerId(id: Long, serverId: Long)
+
     @Query("SELECT * FROM plans WHERE deleted_at IS NULL AND start_time BETWEEN :start AND :end")
     fun getPlansBetween(start: Long, end: Long): Flow<List<PlanEntity>>
 }

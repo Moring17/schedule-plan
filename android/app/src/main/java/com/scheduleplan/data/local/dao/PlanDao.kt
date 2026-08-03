@@ -73,6 +73,9 @@ interface PlanDao {
     @Query("UPDATE plans SET server_id = :serverId, is_synced = 1 WHERE id = :id")
     suspend fun bindServerId(id: Long, serverId: Long)
 
+    @Query("SELECT * FROM plans WHERE server_id IS NOT NULL AND deleted_at IS NULL")
+    suspend fun getActiveSyncedPlans(): List<PlanEntity>
+
     @Query("SELECT * FROM plans WHERE deleted_at IS NULL AND start_time BETWEEN :start AND :end")
     fun getPlansBetween(start: Long, end: Long): Flow<List<PlanEntity>>
 }

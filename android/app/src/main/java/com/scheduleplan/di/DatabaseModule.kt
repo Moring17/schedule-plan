@@ -6,6 +6,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.PlanDao
+import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
 import com.scheduleplan.data.local.dao.TagDao
 import dagger.Module
@@ -27,7 +28,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             "schedule_plan.db"
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides
@@ -38,6 +39,9 @@ object DatabaseModule {
 
     @Provides
     fun provideSyncMetadataDao(database: AppDatabase): SyncMetadataDao = database.syncMetadataDao()
+
+    @Provides
+    fun providePendingSyncDao(database: AppDatabase): PendingSyncDao = database.pendingSyncDao()
 
     private val MIGRATION_1_2 = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
@@ -53,6 +57,23 @@ object DatabaseModule {
                     "`id` INTEGER NOT NULL, `last_sync_at` INTEGER, " +
                     "`status` TEXT NOT NULL, `message` TEXT, PRIMARY KEY(`id`))"
             )
+        }
+    }
+
+    private val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `pending_syncs` (" +
+                    "`id` INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, " +
+                    "`entity_type` TEXT NOT NULL, `action` TEXT NOT NULL, " +
+                    "`entity_id` INTEGER NOT NULL, `created_at` INTEGER NOT NULL)"
+            )
+        }
+    }
+
+    private val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE pending_syncs ADD COLUMN server_id INTEGER")
         }
     }
 }

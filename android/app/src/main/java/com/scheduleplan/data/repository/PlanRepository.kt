@@ -1,8 +1,10 @@
 package com.scheduleplan.data.repository
 
 import com.scheduleplan.data.local.dao.PlanDao
+import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
 import com.scheduleplan.data.local.dao.TagDao
+import com.scheduleplan.data.local.entity.PendingSyncEntity
 import com.scheduleplan.data.local.entity.PlanEntity
 import com.scheduleplan.data.local.entity.PlanTagCrossRef
 import com.scheduleplan.data.local.entity.PlanWithTags
@@ -10,9 +12,16 @@ import com.scheduleplan.data.local.entity.SyncMetadataEntity
 import com.scheduleplan.data.local.entity.TagEntity
 import com.scheduleplan.data.remote.ApiService
 import com.scheduleplan.data.remote.dto.PlanDto
+import com.scheduleplan.data.remote.dto.TagDto
+import com.scheduleplan.data.sync.parseIsoTime
+import com.scheduleplan.data.sync.priorityToServer
+import com.scheduleplan.data.sync.priorityValueFromServer
 import com.scheduleplan.data.sync.SyncResult
 import com.scheduleplan.data.sync.SyncState
 import com.scheduleplan.data.sync.SyncStatus
+import com.scheduleplan.data.sync.statusLabelFromServer
+import com.scheduleplan.data.sync.statusToServer
+import com.scheduleplan.data.sync.toIsoString
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
@@ -24,9 +33,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDateTime
-import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -35,6 +42,7 @@ class PlanRepository @Inject constructor(
     private val planDao: PlanDao,
     private val tagDao: TagDao,
     private val syncMetadataDao: SyncMetadataDao,
+    private val pendingSyncDao: PendingSyncDao,
     private val apiService: ApiService
 ) {
 
@@ -74,7 +82,8 @@ class PlanRepository @Inject constructor(
                 tagDao.insertCrossRef(PlanTagCrossRef(planId = planId, tagId = tag.id))
             }
         }
-        pushCreateToServer(plan, planId)
+        enqueuePlanSync("create", planId)
+        pushPendingChanges()
         return planId
     }
 
@@ -102,26 +111,15 @@ class PlanRepository @Inject constructor(
                 tagDao.insertCrossRef(PlanTagCrossRef(planId = plan.id, tagId = tag.id))
             }
         }
-        val serverId = existing?.serverId
-        if (serverId != null) {
-            pushUpdateToServer(plan, serverId)
-        } else {
-            pushCreateToServer(plan, plan.id)
-        }
+        enqueuePlanSync("update", plan.id)
+        pushPendingChanges()
     }
 
     suspend fun deletePlan(id: Long) {
-        val entity = planDao.getPlanEntityById(id)
         val now = System.currentTimeMillis()
         planDao.softDeletePlan(id, now, now)
-        entity?.serverId?.let { serverId ->
-            runCatching {
-                val response = apiService.deletePlan(serverId)
-                if (!response.isSuccessful) {
-                    throw IOException("删除失败: HTTP ${response.code()}")
-                }
-            }
-        }
+        enqueuePlanSync("delete", id)
+        pushPendingChanges()
     }
 
     /**
@@ -130,6 +128,7 @@ class PlanRepository @Inject constructor(
      */
     suspend fun syncFromServer(): SyncResult = syncMutex.withLock {
         try {
+            pushPendingChanges()
             val planResponse = apiService.getPlans(page = 1, pageSize = 100)
             if (!planResponse.isSuccessful) {
                 throw IOException("拉取计划失败: HTTP ${planResponse.code()}")
@@ -203,9 +202,15 @@ class PlanRepository @Inject constructor(
                 }
             }
 
+            val now = System.currentTimeMillis()
+            val remoteServerIds = planList.mapNotNull { it.id }.toSet()
+            planDao.getActiveSyncedPlans()
+                .filter { it.serverId !in remoteServerIds }
+                .forEach { planDao.softDeletePlan(it.id, now, now) }
+
             syncMetadataDao.upsert(
                 SyncMetadataEntity(
-                    lastSyncAt = System.currentTimeMillis(),
+                    lastSyncAt = now,
                     status = SyncStatus.SUCCESS.name,
                     message = "同步成功"
                 )
@@ -233,27 +238,114 @@ class PlanRepository @Inject constructor(
         )
     }
 
-    private suspend fun pushCreateToServer(plan: Plan, localId: Long) {
-        runCatching {
-            val response = apiService.createPlan(plan.toCreateDto())
-            if (response.isSuccessful) {
-                response.body()?.data?.id?.let { serverId ->
-                    planDao.bindServerId(localId, serverId)
+    private suspend fun enqueuePlanSync(action: String, planId: Long) {
+        listOf("create", "update", "delete").forEach { existingAction ->
+            pendingSyncDao.deleteByEntity("plan", existingAction, planId)
+        }
+        pendingSyncDao.insert(
+            PendingSyncEntity(
+                entityType = "plan",
+                action = action,
+                entityId = planId
+            )
+        )
+    }
+
+    suspend fun pushPendingChanges() {
+        pendingSyncDao.getAll().forEach { pending ->
+            runCatching {
+                when (pending.entityType) {
+                    "plan" -> pushPlanPending(pending)
+                    "tag" -> pushTagPending(pending)
+                    else -> pendingSyncDao.deleteById(pending.id)
                 }
             }
         }
     }
 
-    private suspend fun pushUpdateToServer(plan: Plan, serverId: Long) {
-        runCatching {
-            val response = apiService.updatePlan(serverId, plan.toCreateDto())
-            if (response.isSuccessful) {
-                planDao.markAsSynced(listOf(plan.id))
-            } else {
-                throw IOException("更新失败: HTTP ${response.code()}")
+    private suspend fun pushPlanPending(pending: PendingSyncEntity) {
+        val entity = planDao.getPlanEntityById(pending.entityId) ?: run {
+            pendingSyncDao.deleteById(pending.id)
+            return
+        }
+        when (pending.action) {
+            "delete" -> {
+                val serverId = entity.serverId
+                if (serverId != null) {
+                    val response = apiService.deletePlan(serverId)
+                    if (!response.isSuccessful) {
+                        throw IOException("删除失败: HTTP ${response.code()}")
+                    }
+                }
+                pendingSyncDao.deleteById(pending.id)
+            }
+            "create", "update" -> {
+                val dto = entity.toCreateDto()
+                val serverId = entity.serverId
+                if (serverId == null) {
+                    val response = apiService.createPlan(dto)
+                    val createdId = response.body()?.data?.id
+                    if (!response.isSuccessful || createdId == null) {
+                        throw IOException("创建计划失败: HTTP ${response.code()}")
+                    }
+                    planDao.bindServerId(entity.id, createdId)
+                    planDao.markAsSynced(listOf(entity.id))
+                } else {
+                    val response = apiService.updatePlan(serverId, dto)
+                    if (!response.isSuccessful) {
+                        throw IOException("更新计划失败: HTTP ${response.code()}")
+                    }
+                    planDao.markAsSynced(listOf(entity.id))
+                }
+                pendingSyncDao.deleteById(pending.id)
             }
         }
     }
+
+    private suspend fun pushTagPending(pending: PendingSyncEntity) {
+        when (pending.action) {
+            "delete" -> {
+                val serverId = pending.serverId
+                if (serverId != null) {
+                    val response = apiService.deleteTag(serverId)
+                    if (!response.isSuccessful) {
+                        throw IOException("删除标签失败: HTTP ${response.code()}")
+                    }
+                }
+                pendingSyncDao.deleteById(pending.id)
+            }
+            "create", "update" -> {
+                val entity = tagDao.getTagById(pending.entityId) ?: run {
+                    pendingSyncDao.deleteById(pending.id)
+                    return
+                }
+                val dto = TagDto(
+                    name = entity.name,
+                    color = entity.color,
+                    sortOrder = entity.sortOrder
+                )
+                val serverId = entity.serverId
+                if (serverId == null) {
+                    val response = apiService.createTag(dto)
+                    val createdId = response.body()?.data?.id
+                    if (!response.isSuccessful || createdId == null) {
+                        throw IOException("创建标签失败: HTTP ${response.code()}")
+                    }
+                    tagDao.bindServerId(entity.id, createdId)
+                    tagDao.markAsSynced(listOf(entity.id))
+                } else {
+                    val response = apiService.updateTag(serverId, dto)
+                    if (!response.isSuccessful) {
+                        throw IOException("更新标签失败: HTTP ${response.code()}")
+                    }
+                    tagDao.markAsSynced(listOf(entity.id))
+                }
+                pendingSyncDao.deleteById(pending.id)
+            }
+        }
+    }
+
+    private suspend fun PlanEntity.toCreateDto(): PlanDto = toDomain().toCreateDto()
 
     private suspend fun Plan.toCreateDto(): PlanDto {
         val tagServerIds = tags.mapNotNull { tag ->
@@ -262,10 +354,10 @@ class PlanRepository @Inject constructor(
         return PlanDto(
             title = title,
             description = description.ifBlank { null },
-            startTime = startTime?.toIsoString(),
-            endTime = endTime?.toIsoString(),
-            priority = priority.serverValue,
-            status = status.serverValue,
+            startTime = startTime?.let { toIsoString(it) },
+            endTime = endTime?.let { toIsoString(it) },
+            priority = priorityToServer(priority),
+            status = statusToServer(status),
             tagIds = tagServerIds
         )
     }
@@ -273,54 +365,15 @@ class PlanRepository @Inject constructor(
     private fun PlanDto.toEntity(serverId: Long): PlanEntity = PlanEntity(
         title = title,
         description = description ?: "",
-        startTime = startTime?.parseIsoTime()?.toEpochMillis(),
-        endTime = endTime?.parseIsoTime()?.toEpochMillis(),
-        priority = priority.toPriorityValue(),
-        status = status.toStatusLabel(),
+        startTime = startTime?.let { parseIsoTime(it) }?.toEpochMillis(),
+        endTime = endTime?.let { parseIsoTime(it) }?.toEpochMillis(),
+        priority = priorityValueFromServer(priority),
+        status = statusLabelFromServer(status),
         isSynced = true,
         serverId = serverId,
-        createdAt = createdAt?.parseIsoTime()?.toEpochMillis() ?: System.currentTimeMillis(),
-        updatedAt = updatedAt?.parseIsoTime()?.toEpochMillis() ?: System.currentTimeMillis()
+        createdAt = createdAt?.let { parseIsoTime(it) }?.toEpochMillis() ?: System.currentTimeMillis(),
+        updatedAt = updatedAt?.let { parseIsoTime(it) }?.toEpochMillis() ?: System.currentTimeMillis()
     )
-
-    private val Priority.serverValue: String
-        get() = when (this) {
-            Priority.HIGH -> "high"
-            Priority.MEDIUM -> "medium"
-            Priority.LOW -> "low"
-        }
-
-    private fun String?.toPriorityValue(): Int = when (this) {
-        "high" -> Priority.HIGH.value
-        "low" -> Priority.LOW.value
-        else -> Priority.MEDIUM.value
-    }
-
-    private val PlanStatus.serverValue: String
-        get() = when (this) {
-            PlanStatus.PENDING -> "todo"
-            PlanStatus.IN_PROGRESS -> "in_progress"
-            PlanStatus.COMPLETED -> "done"
-            PlanStatus.CANCELLED -> "cancelled"
-        }
-
-    private fun String?.toStatusLabel(): String = when (this) {
-        "in_progress" -> PlanStatus.IN_PROGRESS.label
-        "done" -> PlanStatus.COMPLETED.label
-        "cancelled" -> PlanStatus.CANCELLED.label
-        else -> PlanStatus.PENDING.label
-    }
-
-    private fun String.parseIsoTime(): LocalDateTime =
-        runCatching { LocalDateTime.parse(this) }
-            .getOrElse {
-                OffsetDateTime.parse(this)
-                    .atZoneSameInstant(ZoneId.systemDefault())
-                    .toLocalDateTime()
-            }
-
-    private fun LocalDateTime.toIsoString(): String =
-        format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
     // --- 映射 ---
 

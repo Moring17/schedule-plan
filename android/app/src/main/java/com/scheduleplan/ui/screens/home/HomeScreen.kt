@@ -1,5 +1,6 @@
 package com.scheduleplan.ui.screens.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,10 +21,14 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
 import com.scheduleplan.ui.components.GlassCard
 import java.time.LocalDate
 import java.time.LocalTime
@@ -38,7 +44,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(
+    viewModel: HomeViewModel = hiltViewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -48,6 +58,12 @@ fun HomeScreen() {
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             GreetingSection()
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            HealthConnectBanner(
+                uiState = uiState,
+                viewModel = viewModel
+            )
         }
         item {
             MetricCard(
@@ -95,6 +111,62 @@ fun HomeScreen() {
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             BodyMetricsCard()
+        }
+    }
+}
+
+@Composable
+private fun HealthConnectBanner(
+    uiState: HomeUiState,
+    viewModel: HomeViewModel
+) {
+    when {
+        !uiState.available -> {
+            GlassCard {
+                Text(
+                    text = "当前设备未安装 Health Connect，健康数据暂不可用",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        uiState.checking -> Unit
+        uiState.hasPermission -> {
+            GlassCard {
+                Text(
+                    text = "Health Connect 已授权，数据将在后续里程碑接入",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+        else -> {
+            val contract = viewModel.permissionContract
+            if (contract != null) {
+                val launcher = rememberLauncherForActivityResult(contract) { granted ->
+                    viewModel.onPermissionResult(granted)
+                }
+                GlassCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "健康数据未授权（步数/心率/睡眠）",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { launcher.launch(viewModel.permissionRequest) }
+                        ) {
+                            Text("去授权")
+                        }
+                    }
+                }
+            }
         }
     }
 }

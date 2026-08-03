@@ -8,7 +8,7 @@
 - 工具属性优先：信息密度和扫视效率优先，只借鉴视觉语言，不引入情侣/日记场景内容。
 - 情感化表达：柔和配色、衬线大数字、卡片分层，让工具界面不枯燥。
 - 克制的质感：半透明卡片模拟毛玻璃（稳妥方案），真实模糊后续按实际效果决定是否升级。
-- 夜间适配：仅一套自然绿莫兰迪主色 + 跟随系统的暗色模式，不做多主题切换。
+- 夜间适配：仅一套自然绿莫兰迪主色 + 跟随系统的暗色模式，不做多主题切换；暗色背景为纯黑。
 
 ## 2. 导航结构
 
@@ -22,13 +22,45 @@
 
 | 场景 | 亮色 | 暗色 |
 |------|------|------|
-| 背景 | 极浅灰白（近白，带自然绿倾向） | 深灰绿 |
+| 背景 | 极浅灰白（近白，带自然绿倾向） | 纯黑 |
 | 卡片 | 半透明白，隐约透出背景 | 半透明深灰 |
 | 主色 | 低饱和莫兰迪绿 | 同色系提亮 |
 | 文字 | 深灰/黑 | 近白/浅灰 |
 | 强调 | 心率/紧急数据用红 | 同左 |
 
-具体色值在 M6 实现时以 Material 3 色板输出，并写入 `Color.kt`。
+### 3.1 定稿色值（Material 3）
+
+亮色：
+
+| Token | 值 | Token | 值 |
+|-------|-----|-------|-----|
+| primary | #5B7B62 | onPrimary | #FFFFFF |
+| primaryContainer | #D5E5D3 | onPrimaryContainer | #1D3623 |
+| secondary | #55645A | onSecondary | #FFFFFF |
+| secondaryContainer | #D8E8DA | onSecondaryContainer | #122017 |
+| tertiary | #3E6374 | onTertiary | #FFFFFF |
+| background | #F7FAF4 | onBackground | #191D19 |
+| surface | #F7FAF4 | onSurface | #191D19 |
+| surfaceVariant | #DEE4DB | onSurfaceVariant | #424940 |
+| error | #BA1A1A | onError | #FFFFFF |
+| outline | #737B73 | | |
+
+暗色：
+
+| Token | 值 | Token | 值 |
+|-------|-----|-------|-----|
+| primary | #A9CDB1 | onPrimary | #1E3625 |
+| primaryContainer | #344C3B | onPrimaryContainer | #C4E9CB |
+| secondary | #BCD0BF | onSecondary | #26352A |
+| secondaryContainer | #3D4D42 | onSecondaryContainer | #D8ECD9 |
+| tertiary | #9BC6D9 | onTertiary | #073542 |
+| background | #000000 | onBackground | #E0E4DE |
+| surface | #000000 | onSurface | #E0E4DE |
+| surfaceVariant | #3F4941 | onSurfaceVariant | #BEC9BE |
+| error | #FFB4AB | onError | #690005 |
+| outline | #89928A | | |
+
+实现要求：关闭动态壁纸色，固定使用以上色板；亮色背景保留莫兰迪绿倾向，暗色背景为纯黑；卡片用莫兰迪绿半透明面板叠加。
 
 ## 4. 布局与组件
 
@@ -61,6 +93,7 @@
 - 标题/关键数字：衬线体（英文 Serif），中文标题优先系统无衬线粗体，避免中文衬线资源缺失导致渲染异常。
 - 正文/辅助信息：系统无衬线，字号层级按 Material 3 Type Scale。
 - 首次实现不引入自定义字体文件，先使用系统字体保证兼容。
+- 实现：标题与关键数字使用 `FontFamily.Serif`，正文保持 `FontFamily.Default`。
 
 ## 6. 交互动效
 
@@ -89,6 +122,6 @@
 
 ## 9. 待确认项
 
-- 具体色值与字体资源：M6 实现前定稿。
+- 色值与字体方案已定稿（见 3.1 与 5）。
 - 健康卡片空态文案：M7 接入前定稿。
 - 统计面板并入 Home 或独立 Tab：M9 前定稿。

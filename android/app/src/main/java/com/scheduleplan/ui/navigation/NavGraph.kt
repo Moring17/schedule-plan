@@ -8,16 +8,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.scheduleplan.ui.screens.plan.PlanDetailScreen
 import com.scheduleplan.ui.screens.plan.PlanEditScreen
-import com.scheduleplan.ui.screens.plan.PlanListScreen
 
 @Composable
 fun NavGraph(navController: NavHostController) {
     NavHost(
         navController = navController,
-        startDestination = Screen.PlanList.route
+        startDestination = Screen.Main.route
     ) {
-        composable(Screen.PlanList.route) {
-            PlanListScreen(
+        composable(Screen.Main.route) {
+            MainScreen(
                 onNavigateToDetail = { planId ->
                     navController.navigate(Screen.PlanDetail.createRoute(planId))
                 },

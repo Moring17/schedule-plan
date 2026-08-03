@@ -1,19 +1,26 @@
 package com.scheduleplan.data.repository
 
 import com.scheduleplan.data.local.dao.PlanDao
+import com.scheduleplan.data.local.dao.SyncMetadataDao
 import com.scheduleplan.data.local.dao.TagDao
 import com.scheduleplan.data.local.entity.PlanEntity
 import com.scheduleplan.data.local.entity.PlanTagCrossRef
 import com.scheduleplan.data.local.entity.PlanWithTags
+import com.scheduleplan.data.local.entity.SyncMetadataEntity
 import com.scheduleplan.data.local.entity.TagEntity
 import com.scheduleplan.data.remote.ApiService
 import com.scheduleplan.data.remote.dto.PlanDto
+import com.scheduleplan.data.sync.SyncResult
+import com.scheduleplan.data.sync.SyncState
+import com.scheduleplan.data.sync.SyncStatus
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
 import com.scheduleplan.domain.model.Tag
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDateTime
@@ -27,8 +34,11 @@ import javax.inject.Singleton
 class PlanRepository @Inject constructor(
     private val planDao: PlanDao,
     private val tagDao: TagDao,
+    private val syncMetadataDao: SyncMetadataDao,
     private val apiService: ApiService
 ) {
+
+    private val syncMutex = Mutex()
 
     fun getAllPlans(): Flow<List<Plan>> =
         planDao.getAllPlansWithTags().map { list -> list.map { it.toDomain() } }
@@ -118,79 +128,109 @@ class PlanRepository @Inject constructor(
      * 从后端全量拉取计划与标签并合并进本地 Room。
      * 本地已同步行按 server_id 更新，未同步的离线数据保留。
      */
-    suspend fun syncFromServer() {
-        val planResponse = apiService.getPlans(page = 1, pageSize = 100)
-        if (!planResponse.isSuccessful) {
-            throw IOException("拉取计划失败: HTTP ${planResponse.code()}")
-        }
-        val planList = planResponse.body()?.data.orEmpty()
+    suspend fun syncFromServer(): SyncResult = syncMutex.withLock {
+        try {
+            val planResponse = apiService.getPlans(page = 1, pageSize = 100)
+            if (!planResponse.isSuccessful) {
+                throw IOException("拉取计划失败: HTTP ${planResponse.code()}")
+            }
+            val planList = planResponse.body()?.data.orEmpty()
 
-        val tagResponse = apiService.getTags()
-        val tagList = if (tagResponse.isSuccessful) {
-            tagResponse.body()?.data.orEmpty()
-        } else {
-            emptyList()
-        }
-
-        val serverToLocalTagIds = mutableMapOf<Long, Long>()
-        tagList.forEach { dto ->
-            val serverId = dto.id ?: return@forEach
-            val existing = tagDao.getTagByServerId(serverId)
-            if (existing != null) {
-                val updated = existing.copy(
-                    name = dto.name,
-                    color = dto.color ?: existing.color,
-                    sortOrder = dto.sortOrder ?: existing.sortOrder,
-                    isSynced = true,
-                    serverId = serverId
-                )
-                tagDao.updateTag(updated)
-                serverToLocalTagIds[serverId] = existing.id
+            val tagResponse = apiService.getTags()
+            val tagList = if (tagResponse.isSuccessful) {
+                tagResponse.body()?.data.orEmpty()
             } else {
-                val localId = tagDao.insertTag(
-                    TagEntity(
+                emptyList()
+            }
+
+            val serverToLocalTagIds = mutableMapOf<Long, Long>()
+            tagList.forEach { dto ->
+                val serverId = dto.id ?: return@forEach
+                val existing = tagDao.getTagByServerId(serverId)
+                if (existing != null) {
+                    val updated = existing.copy(
                         name = dto.name,
-                        color = dto.color ?: "#6366F1",
-                        sortOrder = dto.sortOrder ?: 0,
+                        color = dto.color ?: existing.color,
+                        sortOrder = dto.sortOrder ?: existing.sortOrder,
                         isSynced = true,
                         serverId = serverId
                     )
-                )
-                serverToLocalTagIds[serverId] = localId
-            }
-        }
-
-        planList.forEach { dto ->
-            val serverId = dto.id ?: return@forEach
-            val remote = dto.toEntity(serverId)
-            val existing = planDao.getPlanByServerId(serverId)
-            val localId = if (existing != null) {
-                planDao.updatePlan(
-                    existing.copy(
-                        title = remote.title,
-                        description = remote.description,
-                        startTime = remote.startTime,
-                        endTime = remote.endTime,
-                        priority = remote.priority,
-                        status = remote.status,
-                        isSynced = true,
-                        serverId = serverId,
-                        createdAt = remote.createdAt,
-                        updatedAt = remote.updatedAt
+                    tagDao.updateTag(updated)
+                    serverToLocalTagIds[serverId] = existing.id
+                } else {
+                    val localId = tagDao.insertTag(
+                        TagEntity(
+                            name = dto.name,
+                            color = dto.color ?: "#6366F1",
+                            sortOrder = dto.sortOrder ?: 0,
+                            isSynced = true,
+                            serverId = serverId
+                        )
                     )
-                )
-                existing.id
-            } else {
-                planDao.insertPlan(remote.copy(id = 0, serverId = serverId))
-            }
-
-            tagDao.deleteCrossRefsByPlanId(localId)
-            dto.tagIds.orEmpty().forEach { tagServerId ->
-                serverToLocalTagIds[tagServerId]?.let { tagLocalId ->
-                    tagDao.insertCrossRef(PlanTagCrossRef(planId = localId, tagId = tagLocalId))
+                    serverToLocalTagIds[serverId] = localId
                 }
             }
+
+            planList.forEach { dto ->
+                val serverId = dto.id ?: return@forEach
+                val remote = dto.toEntity(serverId)
+                val existing = planDao.getPlanByServerId(serverId)
+                val localId = if (existing != null) {
+                    planDao.updatePlan(
+                        existing.copy(
+                            title = remote.title,
+                            description = remote.description,
+                            startTime = remote.startTime,
+                            endTime = remote.endTime,
+                            priority = remote.priority,
+                            status = remote.status,
+                            isSynced = true,
+                            serverId = serverId,
+                            createdAt = remote.createdAt,
+                            updatedAt = remote.updatedAt
+                        )
+                    )
+                    existing.id
+                } else {
+                    planDao.insertPlan(remote.copy(id = 0, serverId = serverId))
+                }
+
+                tagDao.deleteCrossRefsByPlanId(localId)
+                dto.tagIds.orEmpty().forEach { tagServerId ->
+                    serverToLocalTagIds[tagServerId]?.let { tagLocalId ->
+                        tagDao.insertCrossRef(PlanTagCrossRef(planId = localId, tagId = tagLocalId))
+                    }
+                }
+            }
+
+            syncMetadataDao.upsert(
+                SyncMetadataEntity(
+                    lastSyncAt = System.currentTimeMillis(),
+                    status = SyncStatus.SUCCESS.name,
+                    message = "同步成功"
+                )
+            )
+            SyncResult(success = true, message = "同步成功")
+        } catch (e: Exception) {
+            syncMetadataDao.upsert(
+                SyncMetadataEntity(
+                    lastSyncAt = syncMetadataDao.get()?.lastSyncAt,
+                    status = SyncStatus.OFFLINE.name,
+                    message = e.message
+                )
+            )
+            SyncResult(success = false, message = e.message)
         }
+    }
+
+    suspend fun getSyncState(): SyncState {
+        val meta = syncMetadataDao.get() ?: return SyncState()
+        return SyncState(
+            status = runCatching { SyncStatus.valueOf(meta.status.uppercase()) }
+                .getOrDefault(SyncStatus.OFFLINE),
+            lastSyncAt = meta.lastSyncAt?.toLocalDateTime(),
+            message = meta.message
+        )
     }
 
     private suspend fun pushCreateToServer(plan: Plan, localId: Long) {

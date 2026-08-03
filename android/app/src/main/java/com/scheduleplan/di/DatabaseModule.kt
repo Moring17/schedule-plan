@@ -6,6 +6,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.PlanDao
+import com.scheduleplan.data.local.dao.SyncMetadataDao
 import com.scheduleplan.data.local.dao.TagDao
 import dagger.Module
 import dagger.Provides
@@ -26,7 +27,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             "schedule_plan.db"
         )
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
@@ -35,10 +36,23 @@ object DatabaseModule {
     @Provides
     fun provideTagDao(database: AppDatabase): TagDao = database.tagDao()
 
+    @Provides
+    fun provideSyncMetadataDao(database: AppDatabase): SyncMetadataDao = database.syncMetadataDao()
+
     private val MIGRATION_1_2 = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE plans ADD COLUMN server_id INTEGER")
             db.execSQL("ALTER TABLE tags ADD COLUMN server_id INTEGER")
+        }
+    }
+
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `sync_metadata` (" +
+                    "`id` INTEGER NOT NULL, `last_sync_at` INTEGER, " +
+                    "`status` TEXT NOT NULL, `message` TEXT, PRIMARY KEY(`id`))"
+            )
         }
     }
 }

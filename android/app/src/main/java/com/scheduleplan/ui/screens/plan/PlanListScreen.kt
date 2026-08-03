@@ -41,6 +41,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.scheduleplan.data.sync.SyncState
+import com.scheduleplan.data.sync.SyncStatus
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
@@ -63,11 +65,19 @@ fun PlanListScreen(
                 title = { Text("计划管理") },
                 actions = {
                     IconButton(onClick = { viewModel.loadPlans() }) {
-                        Icon(
-                            Icons.Default.Refresh,
-                            contentDescription = "刷新",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+                        if (uiState.syncState.status == SyncStatus.SYNCING) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        } else {
+                            Icon(
+                                Icons.Default.Refresh,
+                                contentDescription = "同步",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -82,65 +92,57 @@ fun PlanListScreen(
             }
         }
     ) { padding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when {
-                uiState.isLoading -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
-                uiState.error != null && uiState.plans.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = uiState.error ?: "未知错误",
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(onClick = { viewModel.loadPlans() }) {
-                            Text("重试")
-                        }
-                    }
-                }
-                uiState.plans.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "还没有计划",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "点击右下角 + 创建第一个计划",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            SyncStatusBar(syncState = uiState.syncState)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                when {
+                    uiState.isLoading -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.align(Alignment.Center)
                         )
                     }
-                }
-                else -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (uiState.error != null) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = MaterialTheme.colorScheme.errorContainer
-                            ) {
-                                Text(
-                                    text = uiState.error ?: "",
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
+                    uiState.error != null && uiState.plans.isEmpty() -> {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = uiState.error ?: "未知错误",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Button(onClick = { viewModel.loadPlans() }) {
+                                Text("重试")
                             }
                         }
+                    }
+                    uiState.plans.isEmpty() -> {
+                        Column(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "还没有计划",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "点击右下角 + 创建第一个计划",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -310,3 +312,42 @@ private val dateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
 
 private fun formatDateTime(dateTime: LocalDateTime): String =
     dateTime.format(dateTimeFormatter)
+
+@Composable
+private fun SyncStatusBar(syncState: SyncState) {
+    val (text, statusColor) = when (syncState.status) {
+        SyncStatus.SYNCING -> "正在同步..." to MaterialTheme.colorScheme.primary
+        SyncStatus.SUCCESS -> {
+            val time = syncState.lastSyncAt?.format(syncTimeFormatter) ?: ""
+            "已同步 $time" to MaterialTheme.colorScheme.primary
+        }
+        SyncStatus.OFFLINE -> "离线，显示本地数据" to MaterialTheme.colorScheme.error
+        SyncStatus.FAILED -> "同步失败" to MaterialTheme.colorScheme.error
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = statusColor.copy(alpha = 0.08f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (syncState.status == SyncStatus.SYNCING) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = statusColor
+                )
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = statusColor
+            )
+        }
+    }
+}
+
+private val syncTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")

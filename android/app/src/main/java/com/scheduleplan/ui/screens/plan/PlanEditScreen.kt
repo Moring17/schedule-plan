@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -59,6 +60,7 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun PlanEditScreen(
     onNavigateBack: () -> Unit,
+    onManageTags: () -> Unit = {},
     viewModel: PlanEditViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -176,13 +178,28 @@ fun PlanEditScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // 标签
-            if (uiState.availableTags.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
                     text = "标签",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                TextButton(onClick = onManageTags) {
+                    Text("管理标签")
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            if (uiState.availableTags.isEmpty()) {
+                Text(
+                    text = "暂无标签，点击「管理标签」创建",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     uiState.availableTags.forEach { tag ->
                         FilterChip(

@@ -35,6 +35,9 @@ interface TagDao {
     @Query("DELETE FROM plan_tag_cross WHERE plan_id = :planId")
     suspend fun deleteCrossRefsByPlanId(planId: Long)
 
+    @Query("DELETE FROM plan_tag_cross WHERE tag_id = :tagId")
+    suspend fun deleteCrossRefsByTagId(tagId: Long)
+
     @Transaction
     @Query(
         "SELECT tags.id, tags.name, tags.color, tags.sort_order, tags.is_synced, tags.server_id " +

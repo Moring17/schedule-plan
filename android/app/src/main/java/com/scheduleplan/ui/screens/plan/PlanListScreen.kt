@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
@@ -52,6 +53,7 @@ import java.time.format.DateTimeFormatter
 fun PlanListScreen(
     onNavigateToDetail: (Long) -> Unit,
     onNavigateToCreate: () -> Unit,
+    onNavigateToTags: () -> Unit,
     viewModel: PlanListViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -61,7 +63,8 @@ fun PlanListScreen(
     ) {
         PlanHeader(
             syncState = uiState.syncState,
-            onSync = { viewModel.loadPlans() }
+            onSync = { viewModel.loadPlans() },
+            onManageTags = onNavigateToTags
         )
         SyncStatusBar(syncState = uiState.syncState)
         Box(
@@ -140,7 +143,8 @@ fun PlanListScreen(
 @Composable
 private fun PlanHeader(
     syncState: SyncState,
-    onSync: () -> Unit
+    onSync: () -> Unit,
+    onManageTags: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -168,6 +172,13 @@ private fun PlanHeader(
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
+        }
+        IconButton(onClick = onManageTags) {
+            Icon(
+                Icons.AutoMirrored.Filled.Label,
+                contentDescription = "标签管理",
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }

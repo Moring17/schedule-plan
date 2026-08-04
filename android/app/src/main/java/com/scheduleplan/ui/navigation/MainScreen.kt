@@ -35,7 +35,8 @@ private enum class MainTab(val route: String, val label: String) {
 @Composable
 fun MainScreen(
     onNavigateToDetail: (Long) -> Unit,
-    onNavigateToCreate: () -> Unit
+    onNavigateToCreate: () -> Unit,
+    onNavigateToTags: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.PLAN) }
     val darkTheme = isSystemInDarkTheme()
@@ -89,7 +90,8 @@ fun MainScreen(
                     MainTab.HOME -> HomeScreen()
                     MainTab.PLAN -> PlanListScreen(
                         onNavigateToDetail = onNavigateToDetail,
-                        onNavigateToCreate = onNavigateToCreate
+                        onNavigateToCreate = onNavigateToCreate,
+                        onNavigateToTags = onNavigateToTags
                     )
                 }
             }

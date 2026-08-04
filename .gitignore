@@ -47,3 +47,6 @@ Desktop.ini
 *.log
 tmp/
 temp/
+
+# --- 内部验证文件 ---
+.agents/

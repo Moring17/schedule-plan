@@ -58,6 +58,8 @@ class TagRepository @Inject constructor(
             color = tag.color,
             sortOrder = tag.sortOrder
         )
+        // 先清理本地计划-标签关联，避免残留
+        tagDao.deleteCrossRefsByTagId(tag.id)
         tagDao.deleteTag(entity)
         enqueueTagSync("delete", tag.id, existing?.serverId)
         planRepository.pushPendingChanges()

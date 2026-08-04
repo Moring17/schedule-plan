@@ -28,7 +28,13 @@ object DatabaseModule {
             AppDatabase::class.java,
             "schedule_plan.db"
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6
+            )
             .build()
 
     @Provides
@@ -74,6 +80,14 @@ object DatabaseModule {
     private val MIGRATION_4_5 = object : Migration(4, 5) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE pending_syncs ADD COLUMN server_id INTEGER")
+        }
+    }
+
+    private val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_plan_tag_cross_tag_id ON plan_tag_cross(tag_id)"
+            )
         }
     }
 }

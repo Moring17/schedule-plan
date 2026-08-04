@@ -41,6 +41,7 @@ import com.scheduleplan.ui.components.GlassCard
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
@@ -68,10 +69,19 @@ fun HomeScreen(
         item {
             MetricCard(
                 title = "步数",
-                value = "--",
+                value = uiState.steps?.let(::formatSteps) ?: "--",
                 unit = "步",
-                subtitle = "距离 -- km",
-                accent = MaterialTheme.colorScheme.primary
+                subtitle = uiState.distanceMeters?.let {
+                    "距离 ${formatDistance(it)} km"
+                } ?: "距离 -- km",
+                accent = MaterialTheme.colorScheme.primary,
+                hint = when {
+                    uiState.healthLoading -> "读取中"
+                    !uiState.hasPermission -> "等待授权"
+                    uiState.healthError -> "读取失败"
+                    uiState.steps == null && uiState.distanceMeters == null -> "今日暂无数据"
+                    else -> null
+                }
             ) {
                 WeekPlaceholder()
             }
@@ -82,7 +92,8 @@ fun HomeScreen(
                 value = "--",
                 unit = "bpm",
                 subtitle = "当日范围 --",
-                accent = MaterialTheme.colorScheme.error
+                accent = MaterialTheme.colorScheme.error,
+                hint = "等待 M7 接入"
             ) {
                 LinePlaceholder(accent = MaterialTheme.colorScheme.error)
             }
@@ -93,7 +104,8 @@ fun HomeScreen(
                 value = "--",
                 unit = "小时",
                 subtitle = "时间段 --",
-                accent = MaterialTheme.colorScheme.tertiary
+                accent = MaterialTheme.colorScheme.tertiary,
+                hint = "等待 M7 接入"
             ) {
                 PhasePlaceholder()
             }
@@ -104,7 +116,8 @@ fun HomeScreen(
                 value = "--",
                 unit = "天",
                 subtitle = "下次预计 --",
-                accent = MaterialTheme.colorScheme.secondary
+                accent = MaterialTheme.colorScheme.secondary,
+                hint = "等待 M7 接入"
             ) {
                 RingPlaceholder()
             }
@@ -134,7 +147,7 @@ private fun HealthConnectBanner(
         uiState.hasPermission -> {
             GlassCard {
                 Text(
-                    text = "Health Connect 已授权，数据将在后续里程碑接入",
+                    text = "Health Connect 已授权",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -207,6 +220,7 @@ private fun MetricCard(
     unit: String,
     subtitle: String,
     accent: Color,
+    hint: String?,
     placeholder: @Composable () -> Unit
 ) {
     GlassCard {
@@ -238,14 +252,22 @@ private fun MetricCard(
         )
         Spacer(modifier = Modifier.height(12.dp))
         placeholder()
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "等待 M7 接入",
-            style = MaterialTheme.typography.labelSmall,
-            color = accent.copy(alpha = 0.75f)
-        )
+        if (hint != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = accent.copy(alpha = 0.75f)
+            )
+        }
     }
 }
+
+private fun formatSteps(steps: Long): String =
+    NumberFormat.getIntegerInstance(Locale.CHINA).format(steps)
+
+private fun formatDistance(meters: Double): String =
+    String.format(Locale.US, "%.2f", meters / 1000.0)
 
 private val weekDays = listOf("M", "T", "W", "T", "F", "S", "S")
 

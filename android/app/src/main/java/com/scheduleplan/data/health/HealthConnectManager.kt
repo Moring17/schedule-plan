@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
@@ -19,6 +20,7 @@ class HealthConnectManager @Inject constructor(
 
     val requiredPermissions: Set<String> = setOf(
         HealthPermission.getReadPermission(StepsRecord::class),
+        HealthPermission.getReadPermission(DistanceRecord::class),
         HealthPermission.getReadPermission(HeartRateRecord::class),
         HealthPermission.getReadPermission(SleepSessionRecord::class)
     )
@@ -33,6 +35,8 @@ class HealthConnectManager @Inject constructor(
             null
         }
     }
+
+    internal fun clientOrNull(): HealthConnectClient? = client
 
     fun createPermissionContract(): ActivityResultContract<Set<String>, Set<String>>? =
         if (client != null) {

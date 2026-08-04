@@ -36,7 +36,11 @@ interface TagDao {
     suspend fun deleteCrossRefsByPlanId(planId: Long)
 
     @Transaction
-    @Query("SELECT * FROM tags INNER JOIN plan_tag_cross ON tags.id = plan_tag_cross.tag_id WHERE plan_tag_cross.plan_id = :planId")
+    @Query(
+        "SELECT tags.id, tags.name, tags.color, tags.sort_order, tags.is_synced, tags.server_id " +
+            "FROM tags INNER JOIN plan_tag_cross ON tags.id = plan_tag_cross.tag_id " +
+            "WHERE plan_tag_cross.plan_id = :planId"
+    )
     suspend fun getTagsByPlanId(planId: Long): List<TagEntity>
 
     @Query("SELECT * FROM tags WHERE is_synced = 0")

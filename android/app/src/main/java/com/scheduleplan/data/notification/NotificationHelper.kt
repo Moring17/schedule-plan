@@ -15,14 +15,25 @@ object NotificationHelper {
     const val CHANNEL_ID = "plan_reminder"
     private const val CHANNEL_NAME = "计划提醒"
 
+    const val DAILY_CHANNEL_ID = "daily_plan_reminder"
+    private const val DAILY_CHANNEL_NAME = "每日计划提醒"
+
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channel = NotificationChannel(
+        manager.createNotificationChannel(
+            NotificationChannel(
             CHANNEL_ID,
             CHANNEL_NAME,
             NotificationManager.IMPORTANCE_DEFAULT
+            )
         )
-        manager.createNotificationChannel(channel)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                DAILY_CHANNEL_ID,
+                DAILY_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+        )
     }
 
     /**
@@ -53,6 +64,26 @@ object NotificationHelper {
             .build()
         manager.notify(plan.id.toInt(), notification)
     }
+
+    /** 每晚 23:00 提醒设定明日计划。 */
+    fun notifyDailyPlan(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notification = NotificationCompat.Builder(context, DAILY_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("设定明日计划")
+            .setContentText("该为明天设定计划了，花两分钟列出明天的重点事项。")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "该为明天设定计划了。花两分钟列出明天的重点事项，让明天更从容。"
+                )
+            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(DAILY_NOTIFICATION_ID, notification)
+    }
+
+    private const val DAILY_NOTIFICATION_ID = 9001
 
     private val reminderTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
 

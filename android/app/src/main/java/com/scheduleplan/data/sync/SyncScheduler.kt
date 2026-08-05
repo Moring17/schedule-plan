@@ -10,6 +10,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
+import java.time.Duration
+import java.time.LocalDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -54,9 +56,28 @@ class SyncScheduler @Inject constructor(
         )
     }
 
+    /** 每日 23:00 提醒设定明日计划：调度到下一个 23:00 的一次性任务。 */
+    fun scheduleDailyPlanReminder() {
+        val now = LocalDateTime.now()
+        var target = now.toLocalDate().atTime(23, 0)
+        if (!target.isAfter(now)) {
+            target = target.plusDays(1)
+        }
+        val delayMs = Duration.between(now, target).toMillis()
+        val request = OneTimeWorkRequestBuilder<DailyPlanReminderWorker>()
+            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            DAILY_REMINDER_WORK_NAME,
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+    }
+
     companion object {
         const val SYNC_WORK_NAME = "schedule_plan_periodic_sync"
         const val REMINDER_WORK_NAME = "schedule_plan_periodic_reminder"
         const val REMINDER_ONCE_WORK_NAME = "schedule_plan_reminder_once"
+        const val DAILY_REMINDER_WORK_NAME = "schedule_plan_daily_reminder"
     }
 }

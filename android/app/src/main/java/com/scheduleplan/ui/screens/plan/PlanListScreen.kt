@@ -2,6 +2,7 @@ package com.scheduleplan.ui.screens.plan
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,11 +20,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Label
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +40,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -45,10 +51,13 @@ import com.scheduleplan.data.sync.SyncStatus
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlanListScreen(
     onNavigateToDetail: (Long) -> Unit,
@@ -67,62 +76,79 @@ fun PlanListScreen(
             onManageTags = onNavigateToTags
         )
         SyncStatusBar(syncState = uiState.syncState)
+        ViewModeSelector(
+            selected = uiState.viewMode,
+            onSelect = { viewModel.selectViewMode(it) }
+        )
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
         ) {
-            when {
-                uiState.isLoading -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.Center)
-                    )
-                }
-                uiState.error != null && uiState.plans.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = uiState.error ?: "未知错误",
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(onClick = { viewModel.loadPlans() }) {
-                            Text("重试")
-                        }
-                    }
-                }
-                uiState.plans.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.align(Alignment.Center),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = "还没有计划",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "点击右下角 + 创建第一个计划",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)
-                    ) {
-                        items(uiState.plans, key = { it.id }) { plan ->
-                            PlanCard(
-                                plan = plan,
-                                onClick = { onNavigateToDetail(plan.id) },
-                                onDelete = { viewModel.deletePlan(plan.id) }
+            when (uiState.viewMode) {
+                PlanViewMode.DAY -> DayView(
+                    date = uiState.selectedDate,
+                    plans = uiState.dayPlans,
+                    onPreviousDay = { viewModel.previousDay() },
+                    onNextDay = { viewModel.nextDay() },
+                    onPlanClick = onNavigateToDetail,
+                    onDelete = { viewModel.deletePlan(it) }
+                )
+                PlanViewMode.MONTH -> MonthPlaceholder()
+                PlanViewMode.LIST -> {
+                    when {
+                        uiState.isLoading -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center)
                             )
+                        }
+                        uiState.error != null && uiState.plans.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = uiState.error ?: "未知错误",
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(onClick = { viewModel.loadPlans() }) {
+                                    Text("重试")
+                                }
+                            }
+                        }
+                        uiState.plans.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "还没有计划",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "点击右下角 + 创建第一个计划",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)
+                            ) {
+                                items(uiState.plans, key = { it.id }) { plan ->
+                                    PlanCard(
+                                        plan = plan,
+                                        onClick = { onNavigateToDetail(plan.id) },
+                                        onDelete = { viewModel.deletePlan(plan.id) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -187,11 +213,11 @@ private fun PlanHeader(
 fun PlanCard(
     plan: Plan,
     onClick: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     GlassCard(
-        modifier = Modifier
-            .fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         onClick = onClick
     ) {
         Row(
@@ -375,3 +401,194 @@ private fun SyncStatusBar(syncState: SyncState) {
 }
 
 private val syncTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
+
+/** 日 / 月 / 列表 分段切换：选中实心胶囊，未选中镂空。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ViewModeSelector(
+    selected: PlanViewMode,
+    onSelect: (PlanViewMode) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PlanViewMode.entries.forEach { mode ->
+            val isSelected = mode == selected
+            Surface(
+                onClick = { onSelect(mode) },
+                shape = RoundedCornerShape(50),
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color.Transparent
+                },
+                border = if (isSelected) {
+                    null
+                } else {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = mode.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+/** 日视图：日期导航 + 当天时间轴（按 startTime 排序）。 */
+@Composable
+private fun DayView(
+    date: LocalDate,
+    plans: List<Plan>,
+    onPreviousDay: () -> Unit,
+    onNextDay: () -> Unit,
+    onPlanClick: (Long) -> Unit,
+    onDelete: (Long) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onPreviousDay) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "前一天"
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = date.format(dayTitleFormatter),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (date == LocalDate.now()) {
+                    Text(
+                        text = "今天",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            IconButton(onClick = onNextDay) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "后一天"
+                )
+            }
+        }
+
+        if (plans.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = "这一天没有计划",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "点击右下角 + 添加",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp)
+            ) {
+                items(plans, key = { it.id }) { plan ->
+                    DayPlanRow(
+                        plan = plan,
+                        onClick = { onPlanClick(plan.id) },
+                        onDelete = { onDelete(plan.id) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 时间轴行：左侧时间 + 时间点 + 计划卡片。 */
+@Composable
+private fun DayPlanRow(
+    plan: Plan,
+    onClick: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = plan.startTime?.format(timeFormatter) ?: "--:--",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.End,
+            modifier = Modifier
+                .width(52.dp)
+                .padding(top = 24.dp)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        Box(
+            modifier = Modifier
+                .padding(top = 26.dp)
+                .size(8.dp)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), CircleShape)
+        )
+        Spacer(modifier = Modifier.width(10.dp))
+        PlanCard(
+            plan = plan,
+            onClick = onClick,
+            onDelete = onDelete,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+/** 月视图占位，M7-C 实现。 */
+@Composable
+private fun MonthPlaceholder() {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "月视图",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = "M7-C 开发中",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private val dayTitleFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINESE)
+
+private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")

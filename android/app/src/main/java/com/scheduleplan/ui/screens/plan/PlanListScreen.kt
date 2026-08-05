@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,6 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,12 +37,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +59,7 @@ import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -94,7 +101,14 @@ fun PlanListScreen(
                     onPlanClick = onNavigateToDetail,
                     onDelete = { viewModel.deletePlan(it) }
                 )
-                PlanViewMode.MONTH -> MonthPlaceholder()
+                PlanViewMode.MONTH -> MonthView(
+                    month = uiState.selectedMonth,
+                    plans = uiState.monthPlans,
+                    onPreviousMonth = { viewModel.previousMonth() },
+                    onNextMonth = { viewModel.nextMonth() },
+                    onCurrentMonth = { viewModel.currentMonth() },
+                    onSelectDate = { viewModel.selectDateAndShowDay(it) }
+                )
                 PlanViewMode.LIST -> {
                     when {
                         uiState.isLoading -> {
@@ -567,28 +581,172 @@ private fun DayPlanRow(
     }
 }
 
-/** 月视图占位，M7-C 实现。 */
+/** 月视图：日历网格 + 月度标记 + 点击日期联动日视图。 */
 @Composable
-private fun MonthPlaceholder() {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Text(
-            text = "月视图",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        Text(
-            text = "M7-C 开发中",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+private fun MonthView(
+    month: YearMonth,
+    plans: List<Plan>,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onCurrentMonth: () -> Unit,
+    onSelectDate: (LocalDate) -> Unit
+) {
+    val markedDates = remember(plans) {
+        plans.mapNotNull { it.startTime?.toLocalDate() }.toSet()
+    }
+    val today = LocalDate.now()
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onPreviousMonth) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "上个月"
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = month.format(monthTitleFormatter),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                if (month != YearMonth.now()) {
+                    TextButton(onClick = onCurrentMonth) {
+                        Text("回到本月")
+                    }
+                }
+            }
+            IconButton(onClick = onNextMonth) {
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "下个月"
+                )
+            }
+        }
+
+        // 星期表头：周一到周日
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            weekDayLabels.forEach { label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // 6 行 x 7 列日历网格
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            monthGridDates(month).chunked(7).forEach { week ->
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    week.forEach { date ->
+                        DayCell(
+                            date = date,
+                            isCurrentMonth = YearMonth.from(date) == month,
+                            isToday = date == today,
+                            hasPlan = date in markedDates,
+                            onClick = { onSelectDate(date) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
+/** 日历单格：日期数字 + 计划标记圆点，今天主色高亮，非当月置灰。 */
+@Composable
+private fun DayCell(
+    date: LocalDate,
+    isCurrentMonth: Boolean,
+    isToday: Boolean,
+    hasPlan: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier
+) {
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .padding(3.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (isToday) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                } else {
+                    Color.Transparent
+                }
+            )
+            .border(
+                width = if (isToday) 1.5.dp else 0.dp,
+                color = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text(
+                text = date.dayOfMonth.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                color = when {
+                    isToday -> MaterialTheme.colorScheme.primary
+                    !isCurrentMonth -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                    else -> MaterialTheme.colorScheme.onSurface
+                }
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .background(
+                        if (hasPlan) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.Transparent
+                        },
+                        CircleShape
+                    )
+            )
+        }
+    }
+}
+
+/** 以周一开头的 6 周日期序列（含上月末/下月初，用于补齐网格）。 */
+private fun monthGridDates(month: YearMonth): List<LocalDate> {
+    val firstDay = month.atDay(1)
+    val start = firstDay.minusDays((firstDay.dayOfWeek.value - 1).toLong())
+    return (0 until 42).map { start.plusDays(it.toLong()) }
+}
+
+private val weekDayLabels = listOf("一", "二", "三", "四", "五", "六", "日")
+
 private val dayTitleFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINESE)
+
+private val monthTitleFormatter = DateTimeFormatter.ofPattern("yyyy年M月")
 
 private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
 
@@ -32,6 +33,8 @@ data class PlanListUiState(
     val viewMode: PlanViewMode = PlanViewMode.LIST,
     val selectedDate: LocalDate = LocalDate.now(),
     val dayPlans: List<Plan> = emptyList(),
+    val selectedMonth: YearMonth = YearMonth.now(),
+    val monthPlans: List<Plan> = emptyList(),
     val isLoading: Boolean = true,
     val error: String? = null,
     val syncState: SyncState = SyncState()
@@ -84,6 +87,26 @@ class PlanListViewModel @Inject constructor(
                 }
         }
 
+        // 月视图监听：跟随选中月份变化，用于日历网格的月度标记
+        viewModelScope.launch {
+            _uiState.map { it.selectedMonth }
+                .distinctUntilChanged()
+                .flatMapLatest { month ->
+                    planRepository.getPlansByMonth(
+                        startOfMonth = month.atDay(1).atStartOfDay()
+                            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                        endOfMonth = month.plusMonths(1).atDay(1).atStartOfDay()
+                            .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    )
+                }
+                .catch { e ->
+                    _uiState.value = _uiState.value.copy(error = e.message)
+                }
+                .collect { plans ->
+                    _uiState.value = _uiState.value.copy(monthPlans = plans)
+                }
+        }
+
         loadPlans()
     }
 
@@ -119,6 +142,24 @@ class PlanListViewModel @Inject constructor(
     fun nextDay() = selectDate(_uiState.value.selectedDate.plusDays(1))
 
     fun today() = selectDate(LocalDate.now())
+
+    fun selectMonth(month: YearMonth) {
+        _uiState.value = _uiState.value.copy(selectedMonth = month)
+    }
+
+    fun previousMonth() = selectMonth(_uiState.value.selectedMonth.minusMonths(1))
+
+    fun nextMonth() = selectMonth(_uiState.value.selectedMonth.plusMonths(1))
+
+    fun currentMonth() = selectMonth(YearMonth.now())
+
+    /** 月视图点击日期：选中该日期并联动切到日视图。 */
+    fun selectDateAndShowDay(date: LocalDate) {
+        _uiState.value = _uiState.value.copy(
+            selectedDate = date,
+            viewMode = PlanViewMode.DAY
+        )
+    }
 
     fun deletePlan(id: Long) {
         viewModelScope.launch {

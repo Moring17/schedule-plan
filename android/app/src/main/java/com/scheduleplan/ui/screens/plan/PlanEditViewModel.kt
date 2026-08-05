@@ -129,6 +129,11 @@ class PlanEditViewModel @Inject constructor(
             _uiState.value = state.copy(error = "标题不能为空")
             return
         }
+        val endTime = state.endTime
+        if (endTime == null) {
+            _uiState.value = state.copy(error = "请设置结束时间")
+            return
+        }
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isSaving = true, error = null)
@@ -142,11 +147,7 @@ class PlanEditViewModel @Inject constructor(
                     } else {
                         state.startDate.atStartOfDay()
                     },
-                    endTime = if (state.endTime != null) {
-                        LocalDateTime.of(state.endDate, state.endTime)
-                    } else {
-                        state.endDate.atTime(23, 59)
-                    },
+                    endTime = LocalDateTime.of(state.endDate, endTime),
                     priority = state.priority,
                     status = if (originalCompleted) PlanStatus.COMPLETED else PlanStatus.PENDING,
                     tags = state.availableTags.filter { it.id in state.selectedTagIds }

@@ -26,6 +26,7 @@ class SchedulePlanApp : Application(), Configuration.Provider {
         super.onCreate()
         syncScheduler.schedulePeriodicSync()
         syncScheduler.schedulePeriodicReminder()
+        syncScheduler.runReminderOnce()
         NotificationHelper.ensureChannel(this)
     }
 }

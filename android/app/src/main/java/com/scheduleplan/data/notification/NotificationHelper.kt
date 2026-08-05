@@ -31,21 +31,21 @@ object NotificationHelper {
      */
     fun notifyOverdue(context: Context, plan: Plan, now: LocalDateTime) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val timeText = plan.startTime?.format(reminderTimeFormatter) ?: "未知时间"
-        val overdueMinutes = plan.startTime?.let { ChronoUnit.MINUTES.between(it, now) }
+        val timeText = plan.endTime?.format(reminderTimeFormatter) ?: "未知时间"
+        val overdueMinutes = plan.endTime?.let { ChronoUnit.MINUTES.between(it, now) }
             ?.coerceAtLeast(0)
-        val overdueText = if (overdueMinutes != null && overdueMinutes > 0) {
-            "（已超时 $overdueMinutes 分钟）"
-        } else {
-            ""
-        }
+        val overdueText = overdueMinutes
+            ?.takeIf { it > 0 }
+            ?.let { formatOverdueDuration(it) }
+            ?.let { "（已超时 $it）" }
+            ?: ""
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("计划提醒")
-            .setContentText("「${plan.title}」已到开始时间（$timeText），别忘了完成$overdueText")
+            .setContentText("「${plan.title}」已到结束时间（$timeText），别忘了完成$overdueText")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "「${plan.title}」已到开始时间（$timeText），还没有确认完成，记得抽时间完成它$overdueText。"
+                    "「${plan.title}」已到结束时间（$timeText），还没有确认完成，记得抽时间完成它$overdueText。"
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -55,4 +55,11 @@ object NotificationHelper {
     }
 
     private val reminderTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
+
+    /** 超时时长：不足 1 小时显示分钟，1 小时以上显示「X 小时 Y 分钟」。 */
+    private fun formatOverdueDuration(totalMinutes: Long): String = when {
+        totalMinutes < 60 -> "${totalMinutes} 分钟"
+        totalMinutes % 60 == 0L -> "${totalMinutes / 60} 小时"
+        else -> "${totalMinutes / 60} 小时 ${totalMinutes % 60} 分钟"
+    }
 }

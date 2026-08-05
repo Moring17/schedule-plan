@@ -80,12 +80,12 @@ interface PlanDao {
     @Query("""
         SELECT * FROM plans
         WHERE deleted_at IS NULL
-          AND start_time IS NOT NULL
-          AND start_time <= :now
+          AND end_time IS NOT NULL
+          AND end_time <= :now
           AND status NOT IN (:completedLabel, :cancelledLabel)
-        ORDER BY start_time ASC
+        ORDER BY end_time ASC
     """)
-    suspend fun getPlansDueAtOrBefore(now: Long, completedLabel: String, cancelledLabel: String): List<PlanWithTags>
+    suspend fun getPlansPastEndAtOrBefore(now: Long, completedLabel: String, cancelledLabel: String): List<PlanWithTags>
 
     @Query("SELECT * FROM plans WHERE deleted_at IS NULL AND start_time BETWEEN :start AND :end")
     fun getPlansBetween(start: Long, end: Long): Flow<List<PlanEntity>>

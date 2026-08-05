@@ -26,24 +26,18 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,7 +66,6 @@ import com.scheduleplan.data.sync.SyncStatus
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
-import com.scheduleplan.domain.model.Tag
 import com.scheduleplan.domain.model.displayStatus
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -86,7 +79,7 @@ import java.util.Locale
 fun PlanListScreen(
     onNavigateToDetail: (Long) -> Unit,
     onNavigateToCreate: () -> Unit,
-    onNavigateToTags: () -> Unit,
+    onNavigateToSearch: () -> Unit,
     viewModel: PlanListViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -105,7 +98,7 @@ fun PlanListScreen(
         PlanHeader(
             syncState = uiState.syncState,
             onSync = { viewModel.loadPlans() },
-            onManageTags = onNavigateToTags
+            onSearch = onNavigateToSearch
         )
         SyncStatusBar(syncState = uiState.syncState)
         ViewModeSelector(
@@ -133,137 +126,82 @@ fun PlanListScreen(
                     onDelete = { viewModel.deletePlan(it) }
                 )
                 PlanViewMode.LIST -> {
-                    val visiblePlans = remember(
-                        uiState.plans,
-                        uiState.searchQuery,
-                        uiState.filterPriority,
-                        uiState.filterStatus,
-                        uiState.filterTagId
-                    ) {
-                        filterPlans(
-                            plans = uiState.plans,
-                            query = uiState.searchQuery,
-                            priority = uiState.filterPriority,
-                            status = uiState.filterStatus,
-                            tagId = uiState.filterTagId
-                        )
-                    }
-                    val filterTags = remember(uiState.plans) {
-                        uiState.plans.flatMap { it.tags }.distinctBy { it.id }
-                    }
-
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        SearchFilterSection(
-                            query = uiState.searchQuery,
-                            priority = uiState.filterPriority,
-                            status = uiState.filterStatus,
-                            tags = filterTags,
-                            tagId = uiState.filterTagId,
-                            onQueryChange = { viewModel.updateSearchQuery(it) },
-                            onTogglePriority = { viewModel.toggleFilterPriority(it) },
-                            onToggleStatus = { viewModel.toggleFilterStatus(it) },
-                            onToggleTag = { viewModel.toggleFilterTag(it) },
-                            onClearFilters = { viewModel.clearFilters() }
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                        ) {
-                            when {
-                                uiState.isLoading -> {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.align(Alignment.Center)
-                                    )
+                    when {
+                        uiState.isLoading -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        }
+                        uiState.error != null && uiState.plans.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = uiState.error ?: "未知错误",
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(onClick = { viewModel.loadPlans() }) {
+                                    Text("重试")
                                 }
-                                uiState.error != null && uiState.plans.isEmpty() -> {
-                                    Column(
-                                        modifier = Modifier.align(Alignment.Center),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = uiState.error ?: "未知错误",
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                        Spacer(modifier = Modifier.height(12.dp))
-                                        Button(onClick = { viewModel.loadPlans() }) {
-                                            Text("重试")
+                            }
+                        }
+                        uiState.plans.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(
+                                    text = "还没有计划",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "点击右下角 + 创建第一个计划",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        else -> {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)
+                            ) {
+                                // 按日期分组：日期标题 + 该日计划，组间用小间距分隔
+                                uiState.plans
+                                    .groupBy { it.startTime?.toLocalDate() ?: LocalDate.MIN }
+                                    .toSortedMap(compareBy { it })
+                                    .forEach { (date, datePlans) ->
+                                        item(key = "date_header_$date") {
+                                            Text(
+                                                text = if (date == LocalDate.MIN) {
+                                                    "未设置时间"
+                                                } else {
+                                                    date.format(dayTitleFormatter)
+                                                },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(
+                                                    start = 4.dp,
+                                                    top = 8.dp,
+                                                    bottom = 6.dp
+                                                )
+                                            )
+                                        }
+                                        items(datePlans, key = { it.id }) { plan ->
+                                            PlanCard(
+                                                plan = plan,
+                                                now = now,
+                                                onClick = { onNavigateToDetail(plan.id) },
+                                                onCompleteToggle = { viewModel.toggleComplete(plan) },
+                                                onDelete = { viewModel.deletePlan(plan.id) }
+                                            )
+                                            Spacer(modifier = Modifier.height(12.dp))
                                         }
                                     }
-                                }
-                                uiState.plans.isEmpty() -> {
-                                    Column(
-                                        modifier = Modifier.align(Alignment.Center),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = "还没有计划",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = "点击右下角 + 创建第一个计划",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                visiblePlans.isEmpty() -> {
-                                    Column(
-                                        modifier = Modifier.align(Alignment.Center),
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = "没有匹配的计划",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        TextButton(onClick = { viewModel.clearFilters() }) {
-                                            Text("清除筛选")
-                                        }
-                                    }
-                                }
-                                else -> {
-                                    LazyColumn(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)
-                                    ) {
-                                        // 按日期分组：日期标题 + 该日计划，组间用小间距分隔
-                                        visiblePlans
-                                            .groupBy { it.startTime?.toLocalDate() ?: LocalDate.MIN }
-                                            .toSortedMap(compareBy { it })
-                                            .forEach { (date, datePlans) ->
-                                                item(key = "date_header_$date") {
-                                                    Text(
-                                                        text = if (date == LocalDate.MIN) {
-                                                            "未设置时间"
-                                                        } else {
-                                                            date.format(dayTitleFormatter)
-                                                        },
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                        modifier = Modifier.padding(
-                                                            start = 4.dp,
-                                                            top = 8.dp,
-                                                            bottom = 6.dp
-                                                        )
-                                                    )
-                                                }
-                                                items(datePlans, key = { it.id }) { plan ->
-                                                    PlanCard(
-                                                        plan = plan,
-                                                        now = now,
-                                                        onClick = { onNavigateToDetail(plan.id) },
-                                                        onCompleteToggle = { viewModel.toggleComplete(plan) },
-                                                        onDelete = { viewModel.deletePlan(plan.id) }
-                                                    )
-                                                    Spacer(modifier = Modifier.height(12.dp))
-                                                }
-                                            }
-                                    }
-                                }
                             }
                         }
                     }
@@ -286,7 +224,7 @@ fun PlanListScreen(
 private fun PlanHeader(
     syncState: SyncState,
     onSync: () -> Unit,
-    onManageTags: () -> Unit
+    onSearch: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -315,10 +253,10 @@ private fun PlanHeader(
                 )
             }
         }
-        IconButton(onClick = onManageTags) {
+        IconButton(onClick = onSearch) {
             Icon(
-                Icons.AutoMirrored.Filled.Label,
-                contentDescription = "标签管理",
+                Icons.Default.Search,
+                contentDescription = "搜索",
                 tint = MaterialTheme.colorScheme.primary
             )
         }
@@ -1046,171 +984,3 @@ private val dayTitleFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Loc
 private val monthTitleFormatter = DateTimeFormatter.ofPattern("yyyy年M月")
 
 private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
-/** 搜索框 + 优先级/状态/标签筛选入口。 */
-@Composable
-private fun SearchFilterSection(
-    query: String,
-    priority: Priority?,
-    status: PlanStatus?,
-    tags: List<Tag>,
-    tagId: Long?,
-    onQueryChange: (String) -> Unit,
-    onTogglePriority: (Priority?) -> Unit,
-    onToggleStatus: (PlanStatus?) -> Unit,
-    onToggleTag: (Long?) -> Unit,
-    onClearFilters: () -> Unit
-) {
-    var priorityExpanded by remember { mutableStateOf(false) }
-    var statusExpanded by remember { mutableStateOf(false) }
-    var tagExpanded by remember { mutableStateOf(false) }
-
-    Column {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text("搜索计划标题") },
-            leadingIcon = {
-                Icon(
-                    Icons.Default.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(
-                            Icons.Default.Close,
-                            contentDescription = "清除搜索",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-        )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box {
-                FilterChip(
-                    selected = priority != null,
-                    onClick = { priorityExpanded = true },
-                    label = { Text(priority?.label ?: "优先级") }
-                )
-                DropdownMenu(
-                    expanded = priorityExpanded,
-                    onDismissRequest = { priorityExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("全部") },
-                        onClick = {
-                            onTogglePriority(null)
-                            priorityExpanded = false
-                        }
-                    )
-                    Priority.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            onClick = {
-                                onTogglePriority(option)
-                                priorityExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
-
-            Box {
-                FilterChip(
-                    selected = status != null,
-                    onClick = { statusExpanded = true },
-                    label = { Text(status?.label ?: "状态") }
-                )
-                DropdownMenu(
-                    expanded = statusExpanded,
-                    onDismissRequest = { statusExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("全部") },
-                        onClick = {
-                            onToggleStatus(null)
-                            statusExpanded = false
-                        }
-                    )
-                    PlanStatus.entries.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.label) },
-                            onClick = {
-                                onToggleStatus(option)
-                                statusExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
-
-            Box {
-                val selectedTag = tags.firstOrNull { it.id == tagId }
-                FilterChip(
-                    selected = tagId != null,
-                    onClick = { tagExpanded = true },
-                    label = { Text(selectedTag?.name ?: "标签") }
-                )
-                DropdownMenu(
-                    expanded = tagExpanded,
-                    onDismissRequest = { tagExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("全部") },
-                        onClick = {
-                            onToggleTag(null)
-                            tagExpanded = false
-                        }
-                    )
-                    tags.forEach { option ->
-                        DropdownMenuItem(
-                            text = { Text(option.name) },
-                            onClick = {
-                                onToggleTag(option.id)
-                                tagExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            TextButton(onClick = onClearFilters) {
-                Text("清除")
-            }
-        }
-    }
-}
-
-/** 组合筛选：标题关键词 + 优先级 + 状态 + 标签，条件同时生效。 */
-private fun filterPlans(
-    plans: List<Plan>,
-    query: String,
-    priority: Priority?,
-    status: PlanStatus?,
-    tagId: Long?
-): List<Plan> {
-    val keyword = query.trim()
-    return plans.filter { plan ->
-        (keyword.isEmpty() || plan.title.contains(keyword, ignoreCase = true)) &&
-            (priority == null || plan.priority == priority) &&
-            (status == null || plan.status == status) &&
-            (tagId == null || plan.tags.any { it.id == tagId })
-    }
-}

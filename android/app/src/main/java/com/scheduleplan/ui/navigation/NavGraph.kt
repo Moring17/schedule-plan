@@ -8,6 +8,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.scheduleplan.ui.screens.plan.PlanDetailScreen
 import com.scheduleplan.ui.screens.plan.PlanEditScreen
+import com.scheduleplan.ui.screens.search.SearchScreen
 import com.scheduleplan.ui.screens.tag.TagManageScreen
 
 @Composable
@@ -24,8 +25,8 @@ fun NavGraph(navController: NavHostController) {
                 onNavigateToCreate = {
                     navController.navigate(Screen.PlanEdit.createRoute(0L))
                 },
-                onNavigateToTags = {
-                    navController.navigate(Screen.TagManage.route)
+                onNavigateToSearch = {
+                    navController.navigate(Screen.Search.route)
                 }
             )
         }
@@ -58,6 +59,15 @@ fun NavGraph(navController: NavHostController) {
         composable(Screen.TagManage.route) {
             TagManageScreen(
                 onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.Search.route) {
+            SearchScreen(
+                onNavigateBack = { navController.popBackStack() },
+                onPlanClick = { planId ->
+                    navController.navigate(Screen.PlanDetail.createRoute(planId))
+                }
             )
         }
     }

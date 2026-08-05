@@ -151,7 +151,7 @@ fun PlanEditScreen(
 
             // 结束时间
             DateTimePickerRow(
-                label = "结束时间",
+                label = "结束时间（必填）",
                 date = uiState.endDate,
                 time = uiState.endTime,
                 onDateChange = { viewModel.updateEndDate(it) },
@@ -307,7 +307,7 @@ private fun DateTimePickerRow(
                         modifier = Modifier.height(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(time?.format(timeFormatter) ?: "设置时间")
+                    Text(time?.format(timeFormatter) ?: "请选择")
                 }
             }
         }

@@ -3,7 +3,9 @@ package com.scheduleplan.data.sync
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -30,9 +32,9 @@ class SyncScheduler @Inject constructor(
         )
     }
 
-    /** 周期催办：每 15 分钟检查到点未完成的计划。 */
+    /** 周期催办：每 20 分钟检查已到结束时间且未完成的计划。 */
     fun schedulePeriodicReminder() {
-        val request = PeriodicWorkRequestBuilder<ReminderWorker>(15, TimeUnit.MINUTES)
+        val request = PeriodicWorkRequestBuilder<ReminderWorker>(20, TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             REMINDER_WORK_NAME,
@@ -41,8 +43,20 @@ class SyncScheduler @Inject constructor(
         )
     }
 
+    /** 启动即时催办：App 启动时检查一次到点未完成计划。 */
+    fun runReminderOnce() {
+        val request = OneTimeWorkRequestBuilder<ReminderWorker>()
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            REMINDER_ONCE_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            request
+        )
+    }
+
     companion object {
         const val SYNC_WORK_NAME = "schedule_plan_periodic_sync"
         const val REMINDER_WORK_NAME = "schedule_plan_periodic_reminder"
+        const val REMINDER_ONCE_WORK_NAME = "schedule_plan_reminder_once"
     }
 }

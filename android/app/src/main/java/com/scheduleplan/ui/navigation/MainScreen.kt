@@ -36,7 +36,7 @@ private enum class MainTab(val route: String, val label: String) {
 fun MainScreen(
     onNavigateToDetail: (Long) -> Unit,
     onNavigateToCreate: () -> Unit,
-    onNavigateToTags: () -> Unit
+    onNavigateToSearch: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.PLAN) }
     val darkTheme = isSystemInDarkTheme()
@@ -91,7 +91,7 @@ fun MainScreen(
                     MainTab.PLAN -> PlanListScreen(
                         onNavigateToDetail = onNavigateToDetail,
                         onNavigateToCreate = onNavigateToCreate,
-                        onNavigateToTags = onNavigateToTags
+                        onNavigateToSearch = onNavigateToSearch
                     )
                 }
             }

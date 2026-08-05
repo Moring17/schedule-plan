@@ -252,9 +252,9 @@ class PlanRepository @Inject constructor(
         )
     }
 
-    /** 到点未完成（待提醒）的计划：排除已完成与已取消。 */
+    /** 已到结束时间未完成（待提醒）的计划：排除已完成与已取消。 */
     suspend fun getPlansNeedingReminder(now: LocalDateTime): List<Plan> =
-        planDao.getPlansDueAtOrBefore(
+        planDao.getPlansPastEndAtOrBefore(
             now = now.toEpochMillis(),
             completedLabel = PlanStatus.COMPLETED.label,
             cancelledLabel = PlanStatus.CANCELLED.label

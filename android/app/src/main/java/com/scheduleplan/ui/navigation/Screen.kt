@@ -11,4 +11,5 @@ sealed class Screen(val route: String) {
         fun createRoute(planId: Long = 0L) = "plan_edit/$planId"
     }
     data object TagManage : Screen("tag_manage")
+    data object Search : Screen("search")
 }

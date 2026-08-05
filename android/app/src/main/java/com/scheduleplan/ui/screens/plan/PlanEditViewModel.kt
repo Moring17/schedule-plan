@@ -27,7 +27,6 @@ data class PlanEditUiState(
     val endDate: LocalDate = LocalDate.now(),
     val endTime: LocalTime? = null,
     val priority: Priority = Priority.MEDIUM,
-    val status: PlanStatus = PlanStatus.PENDING,
     val selectedTagIds: Set<Long> = emptySet(),
     val availableTags: List<Tag> = emptyList(),
     val isEditMode: Boolean = false,
@@ -49,6 +48,9 @@ class PlanEditViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(PlanEditUiState())
     val uiState: StateFlow<PlanEditUiState> = _uiState.asStateFlow()
 
+    /** 编辑模式下的原始完成状态，保存时保持（完成状态由列表页按钮控制）。 */
+    private var originalCompleted: Boolean = false
+
     init {
         loadTags()
         if (planId > 0L) {
@@ -69,6 +71,7 @@ class PlanEditViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(isLoading = true, isEditMode = true)
             val plan = planRepository.getPlanById(planId)
             if (plan != null) {
+                originalCompleted = plan.status == PlanStatus.COMPLETED
                 _uiState.value = _uiState.value.copy(
                     title = plan.title,
                     description = plan.description,
@@ -77,7 +80,6 @@ class PlanEditViewModel @Inject constructor(
                     endDate = plan.endTime?.toLocalDate() ?: LocalDate.now(),
                     endTime = plan.endTime?.toLocalTime(),
                     priority = plan.priority,
-                    status = plan.status,
                     selectedTagIds = plan.tags.map { it.id }.toSet(),
                     isLoading = false
                 )
@@ -115,10 +117,6 @@ class PlanEditViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(priority = priority)
     }
 
-    fun updateStatus(status: PlanStatus) {
-        _uiState.value = _uiState.value.copy(status = status)
-    }
-
     fun toggleTag(tagId: Long) {
         val current = _uiState.value.selectedTagIds
         val updated = if (tagId in current) current - tagId else current + tagId
@@ -150,7 +148,7 @@ class PlanEditViewModel @Inject constructor(
                         state.endDate.atTime(23, 59)
                     },
                     priority = state.priority,
-                    status = state.status,
+                    status = if (originalCompleted) PlanStatus.COMPLETED else PlanStatus.PENDING,
                     tags = state.availableTags.filter { it.id in state.selectedTagIds }
                 )
 

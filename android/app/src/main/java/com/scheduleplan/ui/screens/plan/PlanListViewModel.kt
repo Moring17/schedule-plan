@@ -23,10 +23,9 @@ import java.time.YearMonth
 import java.time.ZoneId
 import javax.inject.Inject
 
-/** Plan 页视图模式：日 / 月 / 列表。 */
+/** Plan 页视图模式：日期（日历 + 选中日时间轴）/ 列表。 */
 enum class PlanViewMode(val label: String) {
-    DAY("日"),
-    MONTH("月"),
+    DATE("日期"),
     LIST("列表")
 }
 
@@ -143,11 +142,13 @@ class PlanListViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(selectedDate = date)
     }
 
-    fun previousDay() = selectDate(_uiState.value.selectedDate.minusDays(1))
-
-    fun nextDay() = selectDate(_uiState.value.selectedDate.plusDays(1))
-
-    fun today() = selectDate(LocalDate.now())
+    /** 日历点击日期：同时选中日期并切换到对应月份。 */
+    fun selectDateWithMonth(date: LocalDate) {
+        _uiState.value = _uiState.value.copy(
+            selectedDate = date,
+            selectedMonth = YearMonth.from(date)
+        )
+    }
 
     fun selectMonth(month: YearMonth) {
         _uiState.value = _uiState.value.copy(selectedMonth = month)
@@ -158,14 +159,6 @@ class PlanListViewModel @Inject constructor(
     fun nextMonth() = selectMonth(_uiState.value.selectedMonth.plusMonths(1))
 
     fun currentMonth() = selectMonth(YearMonth.now())
-
-    /** 月视图点击日期：选中该日期并联动切到日视图。 */
-    fun selectDateAndShowDay(date: LocalDate) {
-        _uiState.value = _uiState.value.copy(
-            selectedDate = date,
-            viewMode = PlanViewMode.DAY
-        )
-    }
 
     fun updateSearchQuery(query: String) {
         _uiState.value = _uiState.value.copy(searchQuery = query)
@@ -204,6 +197,13 @@ class PlanListViewModel @Inject constructor(
     fun deletePlan(id: Long) {
         viewModelScope.launch {
             planRepository.deletePlan(id)
+        }
+    }
+
+    /** 完成/取消完成：按持久化状态取反。 */
+    fun toggleComplete(plan: Plan) {
+        viewModelScope.launch {
+            planRepository.setCompleted(plan.id, plan.status != PlanStatus.COMPLETED)
         }
     }
 }

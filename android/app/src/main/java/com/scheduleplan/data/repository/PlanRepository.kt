@@ -122,6 +122,20 @@ class PlanRepository @Inject constructor(
         pushPendingChanges()
     }
 
+    /** 完成/取消完成：只改状态字段，其余保持不变；进入待同步队列。 */
+    suspend fun setCompleted(id: Long, completed: Boolean) {
+        val existing = planDao.getPlanEntityById(id) ?: return
+        planDao.updatePlan(
+            existing.copy(
+                status = if (completed) PlanStatus.COMPLETED.label else PlanStatus.PENDING.label,
+                isSynced = false,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        enqueuePlanSync("update", id)
+        pushPendingChanges()
+    }
+
     /**
      * 从后端全量拉取计划与标签并合并进本地 Room。
      * 本地已同步行按 server_id 更新，未同步的离线数据保留。
@@ -237,6 +251,14 @@ class PlanRepository @Inject constructor(
             message = meta.message
         )
     }
+
+    /** 到点未完成（待提醒）的计划：排除已完成与已取消。 */
+    suspend fun getPlansNeedingReminder(now: LocalDateTime): List<Plan> =
+        planDao.getPlansDueAtOrBefore(
+            now = now.toEpochMillis(),
+            completedLabel = PlanStatus.COMPLETED.label,
+            cancelledLabel = PlanStatus.CANCELLED.label
+        ).map { it.toDomain() }
 
     private suspend fun enqueuePlanSync(action: String, planId: Long) {
         listOf("create", "update", "delete").forEach { existingAction ->

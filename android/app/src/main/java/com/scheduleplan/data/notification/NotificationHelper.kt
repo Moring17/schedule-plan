@@ -1,0 +1,58 @@
+package com.scheduleplan.data.notification
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import androidx.core.app.NotificationCompat
+import com.scheduleplan.domain.model.Plan
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+
+/** 计划提醒通知：统一渠道与催办通知构建。 */
+object NotificationHelper {
+
+    const val CHANNEL_ID = "plan_reminder"
+    private const val CHANNEL_NAME = "计划提醒"
+
+    fun ensureChannel(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            CHANNEL_NAME,
+            NotificationManager.IMPORTANCE_DEFAULT
+        )
+        manager.createNotificationChannel(channel)
+    }
+
+    /**
+     * 发送催办通知：同一计划使用 plan.id 作为通知 id，
+     * 周期检查重复触发时更新同一条通知，避免刷屏。
+     */
+    fun notifyOverdue(context: Context, plan: Plan, now: LocalDateTime) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val timeText = plan.startTime?.format(reminderTimeFormatter) ?: "未知时间"
+        val overdueMinutes = plan.startTime?.let { ChronoUnit.MINUTES.between(it, now) }
+            ?.coerceAtLeast(0)
+        val overdueText = if (overdueMinutes != null && overdueMinutes > 0) {
+            "（已超时 $overdueMinutes 分钟）"
+        } else {
+            ""
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle("计划提醒")
+            .setContentText("「${plan.title}」已到开始时间（$timeText），别忘了完成$overdueText")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "「${plan.title}」已到开始时间（$timeText），还没有确认完成，记得抽时间完成它$overdueText。"
+                )
+            )
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(plan.id.toInt(), notification)
+    }
+
+    private val reminderTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
+}

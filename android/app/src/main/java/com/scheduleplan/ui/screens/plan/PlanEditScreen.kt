@@ -50,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
 import java.time.LocalDate
 import java.time.LocalTime
@@ -165,14 +164,6 @@ fun PlanEditScreen(
             PrioritySelector(
                 selected = uiState.priority,
                 onSelect = { viewModel.updatePriority(it) }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // 状态
-            StatusSelector(
-                selected = uiState.status,
-                onSelect = { viewModel.updateStatus(it) }
             )
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -360,52 +351,6 @@ private fun PrioritySelector(
                         text = { Text(priority.label) },
                         onClick = {
                             onSelect(priority)
-                            expanded = false
-                        }
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun StatusSelector(
-    selected: PlanStatus,
-    onSelect: (PlanStatus) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Column {
-        Text(
-            text = "状态",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = it }
-        ) {
-            OutlinedTextField(
-                value = selected.label,
-                onValueChange = {},
-                readOnly = true,
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .menuAnchor()
-            )
-            ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
-            ) {
-                PlanStatus.entries.forEach { status ->
-                    DropdownMenuItem(
-                        text = { Text(status.label) },
-                        onClick = {
-                            onSelect(status)
                             expanded = false
                         }
                     )

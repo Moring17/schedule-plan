@@ -3,6 +3,7 @@ package com.scheduleplan
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.scheduleplan.data.notification.NotificationHelper
 import com.scheduleplan.data.sync.SyncScheduler
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -24,5 +25,7 @@ class SchedulePlanApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         syncScheduler.schedulePeriodicSync()
+        syncScheduler.schedulePeriodicReminder()
+        NotificationHelper.ensureChannel(this)
     }
 }

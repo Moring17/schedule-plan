@@ -30,7 +30,19 @@ class SyncScheduler @Inject constructor(
         )
     }
 
+    /** 周期催办：每 15 分钟检查到点未完成的计划。 */
+    fun schedulePeriodicReminder() {
+        val request = PeriodicWorkRequestBuilder<ReminderWorker>(15, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            REMINDER_WORK_NAME,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request
+        )
+    }
+
     companion object {
         const val SYNC_WORK_NAME = "schedule_plan_periodic_sync"
+        const val REMINDER_WORK_NAME = "schedule_plan_periodic_reminder"
     }
 }

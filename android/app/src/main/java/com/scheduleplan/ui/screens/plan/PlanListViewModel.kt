@@ -6,6 +6,8 @@ import com.scheduleplan.data.repository.PlanRepository
 import com.scheduleplan.data.sync.SyncState
 import com.scheduleplan.data.sync.SyncStatus
 import com.scheduleplan.domain.model.Plan
+import com.scheduleplan.domain.model.PlanStatus
+import com.scheduleplan.domain.model.Priority
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +37,10 @@ data class PlanListUiState(
     val dayPlans: List<Plan> = emptyList(),
     val selectedMonth: YearMonth = YearMonth.now(),
     val monthPlans: List<Plan> = emptyList(),
+    val searchQuery: String = "",
+    val filterPriority: Priority? = null,
+    val filterStatus: PlanStatus? = null,
+    val filterTagId: Long? = null,
     val isLoading: Boolean = true,
     val error: String? = null,
     val syncState: SyncState = SyncState()
@@ -158,6 +164,40 @@ class PlanListViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             selectedDate = date,
             viewMode = PlanViewMode.DAY
+        )
+    }
+
+    fun updateSearchQuery(query: String) {
+        _uiState.value = _uiState.value.copy(searchQuery = query)
+    }
+
+    /** 优先级筛选：点击同一项取消。 */
+    fun toggleFilterPriority(priority: Priority?) {
+        _uiState.value = _uiState.value.copy(
+            filterPriority = if (_uiState.value.filterPriority == priority) null else priority
+        )
+    }
+
+    /** 状态筛选：点击同一项取消。 */
+    fun toggleFilterStatus(status: PlanStatus?) {
+        _uiState.value = _uiState.value.copy(
+            filterStatus = if (_uiState.value.filterStatus == status) null else status
+        )
+    }
+
+    /** 标签筛选：点击同一项取消。 */
+    fun toggleFilterTag(tagId: Long?) {
+        _uiState.value = _uiState.value.copy(
+            filterTagId = if (_uiState.value.filterTagId == tagId) null else tagId
+        )
+    }
+
+    fun clearFilters() {
+        _uiState.value = _uiState.value.copy(
+            searchQuery = "",
+            filterPriority = null,
+            filterStatus = null,
+            filterTagId = null
         )
     }
 

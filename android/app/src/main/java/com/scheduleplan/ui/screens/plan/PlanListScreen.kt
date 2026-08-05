@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,15 +29,21 @@ import androidx.compose.material.icons.automirrored.filled.Label
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +51,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +68,7 @@ import com.scheduleplan.data.sync.SyncStatus
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
+import com.scheduleplan.domain.model.Tag
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.YearMonth
@@ -104,63 +116,118 @@ fun PlanListScreen(
                 PlanViewMode.MONTH -> MonthView(
                     month = uiState.selectedMonth,
                     plans = uiState.monthPlans,
-                    onPreviousMonth = { viewModel.previousMonth() },
-                    onNextMonth = { viewModel.nextMonth() },
+                    allPlans = uiState.plans,
+                    onSelectMonth = { viewModel.selectMonth(it) },
                     onCurrentMonth = { viewModel.currentMonth() },
                     onSelectDate = { viewModel.selectDateAndShowDay(it) }
                 )
                 PlanViewMode.LIST -> {
-                    when {
-                        uiState.isLoading -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier.align(Alignment.Center)
-                            )
-                        }
-                        uiState.error != null && uiState.plans.isEmpty() -> {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = uiState.error ?: "未知错误",
-                                    color = MaterialTheme.colorScheme.error
-                                )
-                                Spacer(modifier = Modifier.height(12.dp))
-                                Button(onClick = { viewModel.loadPlans() }) {
-                                    Text("重试")
-                                }
-                            }
-                        }
-                        uiState.plans.isEmpty() -> {
-                            Column(
-                                modifier = Modifier.align(Alignment.Center),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "还没有计划",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "点击右下角 + 创建第一个计划",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        else -> {
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)
-                            ) {
-                                items(uiState.plans, key = { it.id }) { plan ->
-                                    PlanCard(
-                                        plan = plan,
-                                        onClick = { onNavigateToDetail(plan.id) },
-                                        onDelete = { viewModel.deletePlan(plan.id) }
+                    val visiblePlans = remember(
+                        uiState.plans,
+                        uiState.searchQuery,
+                        uiState.filterPriority,
+                        uiState.filterStatus,
+                        uiState.filterTagId
+                    ) {
+                        filterPlans(
+                            plans = uiState.plans,
+                            query = uiState.searchQuery,
+                            priority = uiState.filterPriority,
+                            status = uiState.filterStatus,
+                            tagId = uiState.filterTagId
+                        )
+                    }
+                    val filterTags = remember(uiState.plans) {
+                        uiState.plans.flatMap { it.tags }.distinctBy { it.id }
+                    }
+
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        SearchFilterSection(
+                            query = uiState.searchQuery,
+                            priority = uiState.filterPriority,
+                            status = uiState.filterStatus,
+                            tags = filterTags,
+                            tagId = uiState.filterTagId,
+                            onQueryChange = { viewModel.updateSearchQuery(it) },
+                            onTogglePriority = { viewModel.toggleFilterPriority(it) },
+                            onToggleStatus = { viewModel.toggleFilterStatus(it) },
+                            onToggleTag = { viewModel.toggleFilterTag(it) },
+                            onClearFilters = { viewModel.clearFilters() }
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                        ) {
+                            when {
+                                uiState.isLoading -> {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.align(Alignment.Center)
                                     )
+                                }
+                                uiState.error != null && uiState.plans.isEmpty() -> {
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = uiState.error ?: "未知错误",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        Button(onClick = { viewModel.loadPlans() }) {
+                                            Text("重试")
+                                        }
+                                    }
+                                }
+                                uiState.plans.isEmpty() -> {
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = "还没有计划",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text(
+                                            text = "点击右下角 + 创建第一个计划",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                visiblePlans.isEmpty() -> {
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = "没有匹配的计划",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        TextButton(onClick = { viewModel.clearFilters() }) {
+                                            Text("清除筛选")
+                                        }
+                                    }
+                                }
+                                else -> {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)
+                                    ) {
+                                        items(visiblePlans, key = { it.id }) { plan ->
+                                            PlanCard(
+                                                plan = plan,
+                                                onClick = { onNavigateToDetail(plan.id) },
+                                                onDelete = { viewModel.deletePlan(plan.id) }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -581,13 +648,13 @@ private fun DayPlanRow(
     }
 }
 
-/** 月视图：日历网格 + 月度标记 + 点击日期联动日视图。 */
+/** 月视图：左侧日历网格 + 右侧年月滚动导航，点击日期联动日视图。 */
 @Composable
 private fun MonthView(
     month: YearMonth,
     plans: List<Plan>,
-    onPreviousMonth: () -> Unit,
-    onNextMonth: () -> Unit,
+    allPlans: List<Plan>,
+    onSelectMonth: (YearMonth) -> Unit,
     onCurrentMonth: () -> Unit,
     onSelectDate: (LocalDate) -> Unit
 ) {
@@ -595,22 +662,37 @@ private fun MonthView(
         plans.mapNotNull { it.startTime?.toLocalDate() }.toSet()
     }
     val today = LocalDate.now()
+    val yearMonths = remember(allPlans) { buildYearMonths(allPlans) }
+    val railListState = rememberLazyListState()
+    val selectedIndex = remember(month, yearMonths) {
+        yearMonths.indexOf(month).coerceAtLeast(0)
+    }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        Row(
+    // 选中月份变化时，自动滚动右侧导航栏让选中项可见
+    LaunchedEffect(selectedIndex) {
+        railListState.animateScrollToItem(selectedIndex)
+    }
+
+    Row(modifier = Modifier.fillMaxSize()) {
+        // 左侧年月滚动导航：年份分组标题 + 月份子项
+        YearMonthRail(
+            yearMonths = yearMonths,
+            selected = month,
+            listState = railListState,
+            onSelect = onSelectMonth
+        )
+
+        // 右侧主区域：月份标题 + 日历网格
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .weight(1f)
+                .fillMaxHeight()
         ) {
-            IconButton(onClick = onPreviousMonth) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "上个月"
-                )
-            }
+            // 月份标题 + 回到本月
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -623,56 +705,123 @@ private fun MonthView(
                     }
                 }
             }
-            IconButton(onClick = onNextMonth) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "下个月"
-                )
+
+            // 星期表头：周一到周日
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                weekDayLabels.forEach { label ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-        }
 
-        // 星期表头：周一到周日
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            weekDayLabels.forEach { label ->
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        // 6 行 x 7 列日历网格
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            monthGridDates(month).chunked(7).forEach { week ->
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    week.forEach { date ->
-                        DayCell(
-                            date = date,
-                            isCurrentMonth = YearMonth.from(date) == month,
-                            isToday = date == today,
-                            hasPlan = date in markedDates,
-                            onClick = { onSelectDate(date) },
-                            modifier = Modifier.weight(1f)
-                        )
+            // 6 行 x 7 列日历网格
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                monthGridDates(month).chunked(7).forEach { week ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        week.forEach { date ->
+                            DayCell(
+                                date = date,
+                                isCurrentMonth = YearMonth.from(date) == month,
+                                isToday = date == today,
+                                hasPlan = date in markedDates,
+                                onClick = { onSelectDate(date) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
         }
+
+    }
+}
+
+/** 年月导航栏：年-月两级嵌套，选中月份主色高亮，惯性滚动。 */
+@Composable
+private fun YearMonthRail(
+    yearMonths: List<YearMonth>,
+    selected: YearMonth,
+    listState: LazyListState,
+    onSelect: (YearMonth) -> Unit
+) {
+    LazyColumn(
+        state = listState,
+        modifier = Modifier
+            .width(86.dp)
+            .fillMaxHeight()
+            .padding(top = 8.dp, bottom = 32.dp)
+    ) {
+        yearMonths.groupBy { it.year }.forEach { (year, months) ->
+            item(key = "year_$year") {
+                Text(
+                    text = "${year}年",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp)
+                )
+            }
+            items(months, key = { it.toString() }) { ym ->
+                val isSelected = ym == selected
+                Text(
+                    text = "${ym.monthValue}月",
+                    style = if (isSelected) {
+                        MaterialTheme.typography.titleSmall
+                    } else {
+                        MaterialTheme.typography.bodySmall
+                    },
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                            } else {
+                                Color.Transparent
+                            }
+                        )
+                        .clickable { onSelect(ym) }
+                        .padding(vertical = 5.dp)
+                )
+            }
+        }
+    }
+}
+
+/** 生成连续的年月列表：最早计划年/当前年 -3 到 最晚计划年/当前年 +5。 */
+private fun buildYearMonths(allPlans: List<Plan>): List<YearMonth> {
+    val now = YearMonth.now()
+    val planYears = allPlans.mapNotNull { it.startTime?.year }
+    val minYear = (planYears.minOrNull() ?: now.year) - 3
+    val maxYear = (planYears.maxOrNull() ?: now.year) + 5
+    val from = minOf(minYear, now.year - 3)
+    val to = maxOf(maxYear, now.year + 5)
+    return (from..to).flatMap { year ->
+        (1..12).map { month -> YearMonth.of(year, month) }
     }
 }
 
@@ -750,3 +899,171 @@ private val dayTitleFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Loc
 private val monthTitleFormatter = DateTimeFormatter.ofPattern("yyyy年M月")
 
 private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+/** 搜索框 + 优先级/状态/标签筛选入口。 */
+@Composable
+private fun SearchFilterSection(
+    query: String,
+    priority: Priority?,
+    status: PlanStatus?,
+    tags: List<Tag>,
+    tagId: Long?,
+    onQueryChange: (String) -> Unit,
+    onTogglePriority: (Priority?) -> Unit,
+    onToggleStatus: (PlanStatus?) -> Unit,
+    onToggleTag: (Long?) -> Unit,
+    onClearFilters: () -> Unit
+) {
+    var priorityExpanded by remember { mutableStateOf(false) }
+    var statusExpanded by remember { mutableStateOf(false) }
+    var tagExpanded by remember { mutableStateOf(false) }
+
+    Column {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text("搜索计划标题") },
+            leadingIcon = {
+                Icon(
+                    Icons.Default.Search,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "清除搜索",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box {
+                FilterChip(
+                    selected = priority != null,
+                    onClick = { priorityExpanded = true },
+                    label = { Text(priority?.label ?: "优先级") }
+                )
+                DropdownMenu(
+                    expanded = priorityExpanded,
+                    onDismissRequest = { priorityExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("全部") },
+                        onClick = {
+                            onTogglePriority(null)
+                            priorityExpanded = false
+                        }
+                    )
+                    Priority.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                onTogglePriority(option)
+                                priorityExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            Box {
+                FilterChip(
+                    selected = status != null,
+                    onClick = { statusExpanded = true },
+                    label = { Text(status?.label ?: "状态") }
+                )
+                DropdownMenu(
+                    expanded = statusExpanded,
+                    onDismissRequest = { statusExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("全部") },
+                        onClick = {
+                            onToggleStatus(null)
+                            statusExpanded = false
+                        }
+                    )
+                    PlanStatus.entries.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.label) },
+                            onClick = {
+                                onToggleStatus(option)
+                                statusExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            Box {
+                val selectedTag = tags.firstOrNull { it.id == tagId }
+                FilterChip(
+                    selected = tagId != null,
+                    onClick = { tagExpanded = true },
+                    label = { Text(selectedTag?.name ?: "标签") }
+                )
+                DropdownMenu(
+                    expanded = tagExpanded,
+                    onDismissRequest = { tagExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("全部") },
+                        onClick = {
+                            onToggleTag(null)
+                            tagExpanded = false
+                        }
+                    )
+                    tags.forEach { option ->
+                        DropdownMenuItem(
+                            text = { Text(option.name) },
+                            onClick = {
+                                onToggleTag(option.id)
+                                tagExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            TextButton(onClick = onClearFilters) {
+                Text("清除")
+            }
+        }
+    }
+}
+
+/** 组合筛选：标题关键词 + 优先级 + 状态 + 标签，条件同时生效。 */
+private fun filterPlans(
+    plans: List<Plan>,
+    query: String,
+    priority: Priority?,
+    status: PlanStatus?,
+    tagId: Long?
+): List<Plan> {
+    val keyword = query.trim()
+    return plans.filter { plan ->
+        (keyword.isEmpty() || plan.title.contains(keyword, ignoreCase = true)) &&
+            (priority == null || plan.priority == priority) &&
+            (status == null || plan.status == status) &&
+            (tagId == null || plan.tags.any { it.id == tagId })
+    }
+}

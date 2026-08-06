@@ -173,7 +173,7 @@ fun PlanListScreen(
                                 // 按日期分组：日期标题 + 该日计划，组间用小间距分隔
                                 uiState.plans
                                     .groupBy { it.startTime?.toLocalDate() ?: LocalDate.MIN }
-                                    .toSortedMap(compareBy { it })
+                                    .toSortedMap(compareByDescending { it })
                                     .forEach { (date, datePlans) ->
                                         item(key = "date_header_$date") {
                                             Text(

@@ -97,20 +97,20 @@ class PlanEditViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(description = description)
     }
 
-    fun updateStartDate(date: LocalDate) {
-        _uiState.value = _uiState.value.copy(startDate = date)
+    /** 滚轮选择开始时间（年月日时分）。 */
+    fun updateStartDateTime(dateTime: LocalDateTime) {
+        _uiState.value = _uiState.value.copy(
+            startDate = dateTime.toLocalDate(),
+            startTime = dateTime.toLocalTime()
+        )
     }
 
-    fun updateStartTime(time: LocalTime?) {
-        _uiState.value = _uiState.value.copy(startTime = time)
-    }
-
-    fun updateEndDate(date: LocalDate) {
-        _uiState.value = _uiState.value.copy(endDate = date)
-    }
-
-    fun updateEndTime(time: LocalTime?) {
-        _uiState.value = _uiState.value.copy(endTime = time)
+    /** 滚轮选择结束时间（年月日时分）。 */
+    fun updateEndDateTime(dateTime: LocalDateTime) {
+        _uiState.value = _uiState.value.copy(
+            endDate = dateTime.toLocalDate(),
+            endTime = dateTime.toLocalTime()
+        )
     }
 
     fun updatePriority(priority: Priority) {

@@ -1,9 +1,8 @@
 package com.scheduleplan.ui.screens.plan
 
-import android.app.DatePickerDialog
-import android.app.TimePickerDialog
 import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -20,8 +19,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,7 +30,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,13 +43,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.scheduleplan.ui.components.DateTimeWheelPicker
+import com.scheduleplan.ui.components.MorandiTextField
 import com.scheduleplan.domain.model.Priority
-import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -64,6 +67,8 @@ fun PlanEditScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    var showStartWheel by remember { mutableStateOf(false) }
+    var showEndWheel by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.saveSuccess) {
         if (uiState.saveSuccess) {
@@ -114,10 +119,10 @@ fun PlanEditScreen(
                 .padding(16.dp)
         ) {
             // 标题
-            OutlinedTextField(
+            MorandiTextField(
                 value = uiState.title,
                 onValueChange = { viewModel.updateTitle(it) },
-                label = { Text("标题") },
+                label = "标题",
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 isError = uiState.error?.contains("标题") == true
@@ -126,37 +131,73 @@ fun PlanEditScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             // 描述
-            OutlinedTextField(
+            MorandiTextField(
                 value = uiState.description,
                 onValueChange = { viewModel.updateDescription(it) },
-                label = { Text("描述（可选）") },
+                label = "描述（可选）",
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(120.dp),
-                maxLines = 5
+                maxLines = 5,
+                singleLine = false
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 开始时间
-            DateTimePickerRow(
-                label = "开始时间",
-                date = uiState.startDate,
-                time = uiState.startTime,
-                onDateChange = { viewModel.updateStartDate(it) },
-                onTimeChange = { viewModel.updateStartTime(it) }
-            )
+            // 开始 / 结束时间：输入框形式，点击唤起滚轮
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                DateTimeInputField(
+                    label = "开始时间",
+                    value = LocalDateTime.of(
+                        uiState.startDate,
+                        uiState.startTime ?: LocalTime.of(9, 0)
+                    ),
+                    onClick = { showStartWheel = true },
+                    modifier = Modifier.weight(1f)
+                )
+                DateTimeInputField(
+                    label = "结束时间（必填）",
+                    value = LocalDateTime.of(
+                        uiState.endDate,
+                        uiState.endTime ?: LocalTime.of(10, 0)
+                    ),
+                    onClick = { showEndWheel = true },
+                    modifier = Modifier.weight(1f)
+                )
+            }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            if (showStartWheel) {
+                TimeWheelDialog(
+                    title = "选择开始时间",
+                    initial = LocalDateTime.of(
+                        uiState.startDate,
+                        uiState.startTime ?: LocalTime.of(9, 0)
+                    ),
+                    onConfirm = {
+                        viewModel.updateStartDateTime(it)
+                        showStartWheel = false
+                    },
+                    onDismiss = { showStartWheel = false }
+                )
+            }
 
-            // 结束时间
-            DateTimePickerRow(
-                label = "结束时间（必填）",
-                date = uiState.endDate,
-                time = uiState.endTime,
-                onDateChange = { viewModel.updateEndDate(it) },
-                onTimeChange = { viewModel.updateEndTime(it) }
-            )
+            if (showEndWheel) {
+                TimeWheelDialog(
+                    title = "选择结束时间",
+                    initial = LocalDateTime.of(
+                        uiState.endDate,
+                        uiState.endTime ?: LocalTime.of(10, 0)
+                    ),
+                    onConfirm = {
+                        viewModel.updateEndDateTime(it)
+                        showEndWheel = false
+                    },
+                    onDismiss = { showEndWheel = false }
+                )
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -227,92 +268,83 @@ fun PlanEditScreen(
     }
 }
 
+/** 时间输入框：莫兰迪样式，显示当前时间，点击唤起滚轮弹窗。 */
 @Composable
-private fun DateTimePickerRow(
+private fun DateTimeInputField(
     label: String,
-    date: LocalDate,
-    time: LocalTime?,
-    onDateChange: (LocalDate) -> Unit,
-    onTimeChange: (LocalTime?) -> Unit
+    value: LocalDateTime,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val dateFormatter = DateTimeFormatter.ofPattern("yyyy/MM/dd")
-    val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-
-    Column {
+    Column(modifier = modifier) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary
         )
         Spacer(modifier = Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Surface(
-                onClick = {
-                    DatePickerDialog(
-                        context,
-                        { _, year, month, dayOfMonth ->
-                            onDateChange(LocalDate.of(year, month + 1, dayOfMonth))
-                        },
-                        date.year,
-                        date.monthValue - 1,
-                        date.dayOfMonth
-                    ).show()
-                },
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.weight(1f)
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.CalendarToday,
-                        contentDescription = null,
-                        modifier = Modifier.height(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(date.format(dateFormatter))
-                }
-            }
-
-            Surface(
-                onClick = {
-                    val defaultTime = time ?: LocalTime.of(9, 0)
-                    TimePickerDialog(
-                        context,
-                        { _, hourOfDay, minute ->
-                            onTimeChange(LocalTime.of(hourOfDay, minute))
-                        },
-                        defaultTime.hour,
-                        defaultTime.minute,
-                        true
-                    ).show()
-                },
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.weight(1f)
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Default.Schedule,
-                        contentDescription = null,
-                        modifier = Modifier.height(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(time?.format(timeFormatter) ?: "请选择")
-                }
+                Icon(
+                    Icons.Default.CalendarToday,
+                    contentDescription = null,
+                    modifier = Modifier.height(18.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = value.format(wheelTimeFormatter),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
             }
         }
     }
 }
+
+/** 滚轮时间选择弹窗：确定后回传所选时间。 */
+@Composable
+private fun TimeWheelDialog(
+    title: String,
+    initial: LocalDateTime,
+    onConfirm: (LocalDateTime) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var picked by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            DateTimeWheelPicker(
+                initial = initial,
+                onDateTimeChange = { picked = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(170.dp)
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(picked) }) {
+                Text("确定")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
+}
+
+private val wheelTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -333,7 +365,7 @@ private fun PrioritySelector(
             expanded = expanded,
             onExpandedChange = { expanded = it }
         ) {
-            OutlinedTextField(
+            MorandiTextField(
                 value = selected.label,
                 onValueChange = {},
                 readOnly = true,

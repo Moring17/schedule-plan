@@ -15,7 +15,10 @@ import kotlinx.coroutines.flow.Flow
 interface PlanDao {
 
     @Transaction
-    @Query("SELECT * FROM plans WHERE deleted_at IS NULL ORDER BY start_time ASC, created_at DESC")
+    @Query(
+        "SELECT * FROM plans WHERE deleted_at IS NULL " +
+            "ORDER BY CASE WHEN status = '已完成' THEN 1 ELSE 0 END ASC, start_time ASC, created_at DESC"
+    )
     fun getAllPlansWithTags(): Flow<List<PlanWithTags>>
 
     @Transaction
@@ -27,7 +30,7 @@ interface PlanDao {
         SELECT * FROM plans
         WHERE deleted_at IS NULL
           AND start_time >= :startOfDay AND start_time < :endOfDay
-        ORDER BY start_time ASC
+        ORDER BY CASE WHEN status = '已完成' THEN 1 ELSE 0 END ASC, start_time ASC
     """)
     fun getPlansByDay(startOfDay: Long, endOfDay: Long): Flow<List<PlanWithTags>>
 
@@ -36,7 +39,7 @@ interface PlanDao {
         SELECT * FROM plans
         WHERE deleted_at IS NULL
           AND start_time >= :startOfMonth AND start_time < :endOfMonth
-        ORDER BY start_time ASC
+        ORDER BY CASE WHEN status = '已完成' THEN 1 ELSE 0 END ASC, start_time ASC
     """)
     fun getPlansByMonth(startOfMonth: Long, endOfMonth: Long): Flow<List<PlanWithTags>>
 

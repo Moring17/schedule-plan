@@ -23,7 +23,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,6 +42,7 @@ import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
 import com.scheduleplan.domain.model.Tag
+import com.scheduleplan.ui.components.MorandiTextField
 import com.scheduleplan.ui.screens.plan.PlanCard
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -99,10 +99,10 @@ fun SearchScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            OutlinedTextField(
+            MorandiTextField(
                 value = uiState.query,
                 onValueChange = { viewModel.updateQuery(it) },
-                placeholder = { Text("搜索计划标题") },
+                placeholder = "搜索计划标题",
                 leadingIcon = {
                     Icon(
                         Icons.Default.Search,
@@ -185,7 +185,7 @@ fun SearchScreen(
                 ) {
                     visiblePlans
                         .groupBy { it.startTime?.toLocalDate() ?: LocalDate.MIN }
-                        .toSortedMap(compareBy { it })
+                        .toSortedMap(compareByDescending { it })
                         .forEach { (date, datePlans) ->
                             item(key = "date_header_$date") {
                                 Text(

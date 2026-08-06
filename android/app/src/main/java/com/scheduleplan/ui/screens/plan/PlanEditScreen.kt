@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +49,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.scheduleplan.ui.components.DateTimeWheelPicker
 import com.scheduleplan.ui.components.MorandiTextField
@@ -159,7 +160,7 @@ fun PlanEditScreen(
                     modifier = Modifier.weight(1f)
                 )
                 DateTimeInputField(
-                    label = "结束时间（必填）",
+                    label = "结束时间",
                     value = LocalDateTime.of(
                         uiState.endDate,
                         uiState.endTime ?: LocalTime.of(10, 0)
@@ -310,7 +311,7 @@ private fun DateTimeInputField(
     }
 }
 
-/** 滚轮时间选择弹窗：确定后回传所选时间。 */
+/** 滚轮时间选择弹窗：白色圆角卡片，滚轮区撑满卡片宽度。 */
 @Composable
 private fun TimeWheelDialog(
     title: String,
@@ -319,29 +320,49 @@ private fun TimeWheelDialog(
     onDismiss: () -> Unit
 ) {
     var picked by remember { mutableStateOf(initial) }
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            DateTimeWheelPicker(
-                initial = initial,
-                onDateTimeChange = { picked = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(170.dp)
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(picked) }) {
-                Text("确定")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .fillMaxWidth(0.7f)
+        ) {
+            Column(
+                modifier = Modifier.padding(vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                DateTimeWheelPicker(
+                    initial = initial,
+                    onDateTimeChange = { picked = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                        .height(170.dp)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("取消")
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    TextButton(onClick = { onConfirm(picked) }) {
+                        Text("确定")
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 private val wheelTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")

@@ -23,10 +23,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filter
@@ -129,6 +129,8 @@ fun WheelPicker(
                     text = item,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    textDecoration = if (isSelected) TextDecoration.Underline else null,
+                    textAlign = TextAlign.Center,
                     color = if (isSelected) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -142,42 +144,5 @@ fun WheelPicker(
             }
         }
 
-        // 上下渐变遮罩
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(itemHeight * 2)
-                .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.background,
-                            Color.Transparent
-                        )
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(itemHeight * 2)
-                .align(Alignment.BottomCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            MaterialTheme.colorScheme.background
-                        )
-                    )
-                )
-        )
-        // 中心选中线
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .align(Alignment.Center)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-        )
     }
 }

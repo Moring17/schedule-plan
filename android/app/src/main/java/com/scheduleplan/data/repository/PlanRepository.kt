@@ -116,10 +116,14 @@ class PlanRepository @Inject constructor(
     }
 
     suspend fun deletePlan(id: Long) {
-        val now = System.currentTimeMillis()
-        planDao.softDeletePlan(id, now, now)
-        enqueuePlanSync("delete", id)
+        val existing = planDao.getPlanEntityById(id) ?: return
+        // 清理标签关联，避免硬删后残留
+        tagDao.deleteCrossRefsByPlanId(id)
+        // 先入队（携带 serverId）并推送删除，再本地硬删；
+        // 离线时 pending 保留 serverId，联网后仍可补推后端删除
+        enqueuePlanSync("delete", id, existing.serverId)
         pushPendingChanges()
+        planDao.hardDeletePlan(existing)
     }
 
     /** 完成/取消完成：只改状态字段，其余保持不变；进入待同步队列。 */
@@ -260,7 +264,7 @@ class PlanRepository @Inject constructor(
             cancelledLabel = PlanStatus.CANCELLED.label
         ).map { it.toDomain() }
 
-    private suspend fun enqueuePlanSync(action: String, planId: Long) {
+    private suspend fun enqueuePlanSync(action: String, planId: Long, serverId: Long? = null) {
         listOf("create", "update", "delete").forEach { existingAction ->
             pendingSyncDao.deleteByEntity("plan", existingAction, planId)
         }
@@ -268,7 +272,8 @@ class PlanRepository @Inject constructor(
             PendingSyncEntity(
                 entityType = "plan",
                 action = action,
-                entityId = planId
+                entityId = planId,
+                serverId = serverId
             )
         )
     }
@@ -286,13 +291,11 @@ class PlanRepository @Inject constructor(
     }
 
     private suspend fun pushPlanPending(pending: PendingSyncEntity) {
-        val entity = planDao.getPlanEntityById(pending.entityId) ?: run {
-            pendingSyncDao.deleteById(pending.id)
-            return
-        }
+        val entity = planDao.getPlanEntityById(pending.entityId)
         when (pending.action) {
             "delete" -> {
-                val serverId = entity.serverId
+                // 本地行可能已硬删，优先使用 pending 中保存的 serverId
+                val serverId = pending.serverId ?: entity?.serverId
                 if (serverId != null) {
                     val response = apiService.deletePlan(serverId)
                     if (!response.isSuccessful) {
@@ -302,22 +305,26 @@ class PlanRepository @Inject constructor(
                 pendingSyncDao.deleteById(pending.id)
             }
             "create", "update" -> {
-                val dto = entity.toCreateDto()
-                val serverId = entity.serverId
+                val target = entity ?: run {
+                    pendingSyncDao.deleteById(pending.id)
+                    return
+                }
+                val dto = target.toCreateDto()
+                val serverId = target.serverId
                 if (serverId == null) {
                     val response = apiService.createPlan(dto)
                     val createdId = response.body()?.data?.id
                     if (!response.isSuccessful || createdId == null) {
                         throw IOException("创建计划失败: HTTP ${response.code()}")
                     }
-                    planDao.bindServerId(entity.id, createdId)
-                    planDao.markAsSynced(listOf(entity.id))
+                    planDao.bindServerId(target.id, createdId)
+                    planDao.markAsSynced(listOf(target.id))
                 } else {
                     val response = apiService.updatePlan(serverId, dto)
                     if (!response.isSuccessful) {
                         throw IOException("更新计划失败: HTTP ${response.code()}")
                     }
-                    planDao.markAsSynced(listOf(entity.id))
+                    planDao.markAsSynced(listOf(target.id))
                 }
                 pendingSyncDao.deleteById(pending.id)
             }

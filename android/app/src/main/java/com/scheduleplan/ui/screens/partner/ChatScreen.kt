@@ -1,6 +1,7 @@
 package com.scheduleplan.ui.screens.partner
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,12 +21,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChatBubble
+import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.scheduleplan.data.prefs.AvatarFrame
+import com.scheduleplan.data.prefs.ThinkingStyle
+import com.scheduleplan.data.prefs.ThemeSettings
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -72,6 +78,7 @@ fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -189,10 +196,10 @@ fun ChatScreen(
                     item { EmptyHint() }
                 }
                 items(state.messages, key = { it.id }) { message ->
-                    MessageBubble(message)
+                    MessageBubble(message, themeSettings)
                 }
                 state.streaming?.let { streaming ->
-                    item(key = "streaming") { MessageBubble(streaming) }
+                    item(key = "streaming") { MessageBubble(streaming, themeSettings) }
                 }
                 if (state.connection == ChatConnection.STREAMING &&
                     state.streaming == null &&
@@ -311,13 +318,21 @@ private fun EmptyHint() {
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessageUi) {
+private fun MessageBubble(
+    message: ChatMessageUi,
+    themeSettings: ThemeSettings
+) {
     val isUser = message.role == "user"
     val maxBubbleWidth = LocalConfiguration.current.screenWidthDp.dp * 2f / 3f
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Top
     ) {
+        if (!isUser) {
+            AiAvatar(themeSettings.avatarFrame)
+            Spacer(Modifier.width(8.dp))
+        }
         Surface(
             modifier = Modifier
                 .wrapContentWidth()
@@ -331,26 +346,115 @@ private fun MessageBubble(message: ChatMessageUi) {
                     )
                 ),
             color = if (isUser) {
-                MaterialTheme.colorScheme.primaryContainer
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = themeSettings.bubbleOpacity)
             } else {
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+                // 助手气泡默认比用户侧略透（0.72 倍率），滑杆 100% 时即旧版观感
+                MaterialTheme.colorScheme.surfaceVariant.copy(
+                    alpha = (themeSettings.bubbleOpacity * 0.72f).coerceIn(0f, 1f)
+                )
             },
             tonalElevation = 1.dp
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                if (message.thinking != null) {
-                    Text(
-                        text = "已思考",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 4.dp)
-                    )
-                }
+                ThinkingSection(message.thinking, themeSettings.thinkingStyle)
                 Text(
                     text = message.content.ifBlank { "…" },
                     style = MaterialTheme.typography.bodyMedium
                 )
             }
+        }
+    }
+}
+
+/** 思维链显示：仅标签 / 可点击展开 / 隐藏。 */
+@Composable
+private fun ThinkingSection(thinking: String?, style: ThinkingStyle) {
+    if (thinking.isNullOrBlank() || style == ThinkingStyle.HIDDEN) return
+    if (style == ThinkingStyle.LABEL) {
+        Text(
+            text = "已思考",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 4.dp)
+        )
+        return
+    }
+    var expanded by remember { mutableStateOf(false) }
+    Text(
+        text = if (expanded) "已思考 ▾" else "已思考 ▸",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .clickable { expanded = !expanded }
+            .padding(bottom = 4.dp)
+    )
+    if (expanded) {
+        Text(
+            text = thinking,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+    }
+}
+
+/** AI 头像 + 装饰框（参考橘瓣的头像框个性化）。 */
+@Composable
+private fun AiAvatar(frame: AvatarFrame) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val outlineColor = MaterialTheme.colorScheme.outline
+    val containerColor = MaterialTheme.colorScheme.primaryContainer
+    val inner: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(containerColor),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Favorite,
+                contentDescription = null,
+                tint = primary,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+    when (frame) {
+        AvatarFrame.NONE -> inner()
+        AvatarFrame.GRADIENT -> Box(
+            modifier = Modifier
+                .size(36.dp)
+                .border(2.dp, Brush.sweepGradient(listOf(primary, tertiary, primary)), CircleShape)
+                .padding(2.dp),
+            contentAlignment = Alignment.Center
+        ) { inner() }
+        AvatarFrame.RING -> Box(
+            modifier = Modifier
+                .size(40.dp)
+                .border(1.5.dp, primary, CircleShape)
+                .padding(3.dp)
+                .border(1.dp, outlineColor.copy(alpha = 0.55f), CircleShape)
+                .padding(3.dp),
+            contentAlignment = Alignment.Center
+        ) { inner() }
+        AvatarFrame.GLOW -> Box(
+            modifier = Modifier.size(40.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(primary.copy(alpha = 0.16f))
+            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .border(1.5.dp, primary.copy(alpha = 0.5f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) { inner() }
         }
     }
 }

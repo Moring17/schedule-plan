@@ -1,5 +1,7 @@
 package com.scheduleplan.data.ai
 
+import com.scheduleplan.data.health.GbHealthSnapshot
+import com.scheduleplan.data.health.GbSleepSession
 import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.WhisperItem
@@ -21,6 +23,7 @@ class OfflinePromptBuilderTest {
             ),
             whispers = listOf(WhisperItem(id = 1, who = "user", text = "最近有点累")),
             plans = listOf(PlanLine(time = "08-30 08:00", title = "背单词", status = "待开始")),
+            health = null,
             today = "08-29"
         )
 
@@ -40,9 +43,9 @@ class OfflinePromptBuilderTest {
     fun `offline notice limits tools to plan trio and states today`() {
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = emptyList(), whispers = emptyList(), plans = emptyList(), today = "08-29"
+            memories = emptyList(), whispers = emptyList(), plans = emptyList(), health = null, today = "08-29"
         )
-        assertTrue(prompt.contains("只有四个计划工具可用"))
+        assertTrue(prompt.contains("只有五个工具可用"))
         assertTrue(prompt.contains("list_plans"))
         assertTrue(prompt.contains("update_plan_time"))
         assertTrue(prompt.contains("今天日期：08-29"))
@@ -60,7 +63,7 @@ class OfflinePromptBuilderTest {
         }
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = memories, whispers = emptyList(), plans = emptyList(), today = "08-29"
+            memories = memories, whispers = emptyList(), plans = emptyList(), health = null, today = "08-29"
         )
         assertTrue(prompt.contains("记忆12"))
         assertFalse(prompt.contains("记忆4"))
@@ -72,9 +75,46 @@ class OfflinePromptBuilderTest {
         val whispers = (1..8).map { WhisperItem(id = it.toLong(), who = "user", text = "话$it") }
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = emptyList(), whispers = whispers, plans = emptyList(), today = "08-29"
+            memories = emptyList(), whispers = whispers, plans = emptyList(), health = null, today = "08-29"
         )
         assertTrue(prompt.contains("话8"))
         assertFalse(prompt.contains("话3"))
+    }
+
+    @Test
+    fun `health block rendered when fresh and dropped when stale`() {
+        val fresh = GbHealthSnapshot(
+            steps = 5234,
+            calories = 180,
+            hrResting = 62,
+            hrAvg = 74,
+            spo2 = 97,
+            stress = 35,
+            lastNightSleep = GbSleepSession(
+                startTs = 0, endTs = 0,
+                totalMin = 451, deepMin = 62, lightMin = 291, remMin = 98, awakeMin = 20
+            ),
+            dataDay = java.time.LocalDate.now().toEpochDay(),
+            updatedAt = 0L
+        )
+        val prompt = OfflinePromptRenderer.render(
+            persona = "p", rules = "r", profile = null,
+            memories = emptyList(), whispers = emptyList(), plans = emptyList(),
+            health = fresh, today = "08-29"
+        )
+        assertTrue(prompt.contains("【健康】"))
+        assertTrue(prompt.contains("步数：5234"))
+        assertTrue(prompt.contains("静息 62"))
+        assertTrue(prompt.contains("血氧：97%"))
+        assertTrue(prompt.contains("深睡 62 分"))
+
+        // 数据旧于 3 天不注入，防止模型把过期数据当现状
+        val stale = fresh.copy(dataDay = java.time.LocalDate.now().toEpochDay() - 5)
+        val prompt2 = OfflinePromptRenderer.render(
+            persona = "p", rules = "r", profile = null,
+            memories = emptyList(), whispers = emptyList(), plans = emptyList(),
+            health = stale, today = "08-29"
+        )
+        assertFalse(prompt2.contains("【健康】"))
     }
 }

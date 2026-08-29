@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.scheduleplan.data.ai.OfflinePromptBuilder
 import com.scheduleplan.data.prefs.AiDirectSettings
+import com.scheduleplan.data.prefs.ThemePreferences
+import com.scheduleplan.data.prefs.ThemeSettings
 import com.scheduleplan.data.remote.AiEvent
 import com.scheduleplan.data.repository.AiChatRepository
 import com.scheduleplan.data.repository.AiFeaturesRepository
@@ -11,8 +13,10 @@ import com.scheduleplan.data.prefs.AiDirectPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -23,11 +27,16 @@ class ChatViewModel @Inject constructor(
     private val repository: AiChatRepository,
     private val aiFeaturesRepository: AiFeaturesRepository,
     private val aiDirectPreferences: AiDirectPreferences,
+    themePreferences: ThemePreferences,
     private val offlinePromptBuilder: OfflinePromptBuilder
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    /** 个性化设置（气泡透明度/思维链样式/头像框），聊天页直接跟随。 */
+    val themeSettings: StateFlow<ThemeSettings> = themePreferences.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeSettings())
 
     private var sendJob: Job? = null
     private var lastSentText: String? = null

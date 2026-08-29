@@ -1,5 +1,9 @@
 package com.scheduleplan.ui.screens.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,14 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -22,18 +29,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.scheduleplan.data.prefs.AvatarFrame
 import com.scheduleplan.data.prefs.ThemeMode
+import com.scheduleplan.data.prefs.ThemePalette
 import com.scheduleplan.data.prefs.ThemeStyle
+import com.scheduleplan.data.prefs.ThinkingStyle
 import com.scheduleplan.data.sync.SyncStatus
 import com.scheduleplan.ui.screens.partner.CardSurface
 import com.scheduleplan.ui.screens.partner.CompanionScaffold
 import com.scheduleplan.ui.screens.partner.PageHint
 import com.scheduleplan.ui.screens.partner.SectionTitle
+import com.scheduleplan.ui.theme.palettePreviewColor
 import androidx.compose.material3.OutlinedTextField
 import java.time.format.DateTimeFormatter
 
@@ -45,6 +58,26 @@ fun SettingsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
     val directSettings by viewModel.directSettings.collectAsStateWithLifecycle()
+    val gbState by viewModel.gbState.collectAsStateWithLifecycle()
+    val isDark = when (themeSettings.mode) {
+        ThemeMode.DARK -> true
+        ThemeMode.LIGHT -> false
+        else -> androidx.compose.foundation.isSystemInDarkTheme()
+    }
+
+    // 字体文件选择（.ttf/.otf）
+    val fontPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri?.let { viewModel.importFont(it) }
+    }
+
+    // Gadgetbridge 导出目录选择
+    val gbFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        uri?.let { viewModel.setGbFolder(it) }
+    }
 
     CompanionScaffold(title = "设置", onBack = onBack) {
         if (state.loading) {
@@ -148,6 +181,188 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            item { SectionTitle("个性化") }
+            item {
+                CardSurface {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Text(
+                            text = "配色",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ThemePalette.entries.forEach { palette ->
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { viewModel.setPalette(palette) }
+                                        .padding(4.dp)
+                                ) {
+                                    PaletteDot(
+                                        color = palettePreviewColor(palette, isDark),
+                                        selected = themeSettings.palette == palette
+                                    )
+                                    Text(
+                                        text = palette.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (themeSettings.palette == palette) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "气泡透明度（${(themeSettings.bubbleOpacity * 100).toInt()}%）",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Slider(
+                            value = themeSettings.bubbleOpacity,
+                            onValueChange = { viewModel.setBubbleOpacity((it * 100).toInt() / 100f) },
+                            valueRange = 0.3f..1.0f
+                        )
+
+                        Text(
+                            text = "思维链样式",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            ThinkingStyle.entries.forEach { style ->
+                                ThemeChoice(
+                                    label = style.label,
+                                    selected = themeSettings.thinkingStyle == style,
+                                    onClick = { viewModel.setThinkingStyle(style) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "AI 头像框",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            AvatarFrame.entries.forEach { frame ->
+                                ThemeChoice(
+                                    label = frame.label,
+                                    selected = themeSettings.avatarFrame == frame,
+                                    onClick = { viewModel.setAvatarFrame(frame) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "字体",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = {
+                                fontPicker.launch(arrayOf("font/ttf", "font/otf", "application/x-font-ttf", "application/octet-stream"))
+                            }) {
+                                Text("导入字体")
+                            }
+                            if (themeSettings.customFontPath.isNotBlank()) {
+                                TextButton(onClick = viewModel::clearFont) {
+                                    Text("恢复默认")
+                                }
+                                Text(
+                                    text = "已使用自定义字体",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("手环健康（Gadgetbridge）") }
+            item {
+                CardSurface {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        PageHint(
+                            "让 AI 看见你的睡眠、步数、心率。数据全程留在手机上：读的是 Gadgetbridge " +
+                                "导出的数据库，不上传任何服务器。红米 Watch 5 需先在「小米运动健康」配对取 token 填入 Gadgetbridge。"
+                        )
+                        Text(
+                            text = if (state.gbInstalled) "已检测到 Gadgetbridge" else "未检测到 Gadgetbridge（请先安装并绑定手环）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.gbInstalled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            }
+                        )
+                        gbState.snapshot?.let { snapshot ->
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "最近数据：${snapshot.dataDateText()}" +
+                                    (if (snapshot.steps > 0) "，步数 ${snapshot.steps}" else "") +
+                                    (snapshot.lastNightSleep?.let { s ->
+                                        "，睡眠 ${s.totalMin / 60}小时${s.totalMin % 60}分"
+                                    } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Button(
+                                onClick = { gbFolderPicker.launch(null) },
+                                enabled = !state.gbBusy
+                            ) {
+                                Text(
+                                    if (gbState.exportTreeUri.isBlank()) "选择导出目录" else "更换目录"
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Button(
+                                onClick = viewModel::syncGb,
+                                enabled = !state.gbBusy && gbState.exportTreeUri.isNotBlank()
+                            ) {
+                                if (state.gbBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.width(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text(if (state.gbBusy) "同步中" else "立即同步")
+                            }
+                        }
+                        state.gbMessage?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        PageHint(
+                            "一次性配置：① GB「设置 → 开发者选项 → Intent API」勾选同步与导出；" +
+                                "② GB「自动导出」目录选到和上面相同的文件夹；之后点「立即同步」或等 GB 导出完成即自动更新。"
+                        )
                     }
                 }
             }
@@ -292,6 +507,26 @@ private fun syncStatusLabel(status: SyncStatus): String = when (status) {
     SyncStatus.SUCCESS -> "已同步"
     SyncStatus.OFFLINE -> "离线，显示本地数据"
     SyncStatus.FAILED -> "同步失败"
+}
+
+@Composable
+private fun PaletteDot(color: Color, selected: Boolean) {
+    androidx.compose.foundation.layout.Box(
+        modifier = Modifier
+            .padding(4.dp)
+            .size(if (selected) 30.dp else 26.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                },
+                shape = CircleShape
+            )
+    )
 }
 
 @Composable

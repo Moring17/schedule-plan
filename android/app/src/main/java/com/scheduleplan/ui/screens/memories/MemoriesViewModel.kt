@@ -2,15 +2,18 @@ package com.scheduleplan.ui.screens.memories
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.scheduleplan.data.ai.CharacterCardParser
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.repository.AiFeaturesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class MemoriesUiState(
@@ -117,6 +120,28 @@ class MemoriesViewModel @Inject constructor(
 
     fun onPersonaChange(text: String) {
         _uiState.update { it.copy(persona = text, personaDirty = true) }
+    }
+
+    /**
+     * 导入 SillyTavern 角色卡：解析后填进人设编辑框（标脏不自动保存，
+     * 用户可先润色再点「保存人设」走既有上传流程）。
+     */
+    fun importCharacterCard(fileName: String?, bytes: ByteArray) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val card = CharacterCardParser.parse(fileName, bytes)
+                CharacterCardParser.toPersonaText(card) to card.name
+            }
+            withContext(Dispatchers.Main) {
+                result.onSuccess { (text, name) ->
+                    _uiState.update {
+                        it.copy(persona = text, personaDirty = true, error = "已导入角色卡「$name」，确认无误后点保存人设")
+                    }
+                }.onFailure { e ->
+                    _uiState.update { it.copy(error = e.message ?: "角色卡解析失败") }
+                }
+            }
+        }
     }
 
     fun savePersona() {

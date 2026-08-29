@@ -18,6 +18,9 @@
 
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- 检测 Gadgetbridge 是否安装（手环健康数据来源；正式版 + nightly 双包名） -->
+        <package android:name="nodomain.freeyourgadget.gadgetbridge" />
+        <package android:name="nodomain.freeyourgadget.gadgetbridge.nightly" />
     </queries>
 
     <application
@@ -60,6 +63,16 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
         </activity>
+
+        <!-- Gadgetbridge 导出成功 → 自动刷新健康快照 -->
+        <receiver
+            android:name=".data.health.GbExportReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="nodomain.freeyourgadget.gadgetbridge.action.DATABASE_EXPORT_SUCCESS" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>

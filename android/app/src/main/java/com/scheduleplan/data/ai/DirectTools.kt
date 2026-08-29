@@ -1,23 +1,28 @@
 package com.scheduleplan.data.ai
 
 import com.google.gson.JsonParser
+import com.scheduleplan.data.health.GadgetbridgeImporter
+import com.scheduleplan.data.health.GbHealthPreferences
 import com.scheduleplan.data.repository.PlanRepository
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.Priority
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 
 /**
- * 离线直连可用的本地工具：查/记/完成计划。
- * 直接操作本地 Room（createPlan/setCompleted 自带待同步队列，联网后自动上传）。
+ * 离线直连可用的本地工具：查/记/完成计划 + 查手环健康。
+ * 计划直接操作本地 Room（createPlan/setCompleted 自带待同步队列，联网后自动上传）。
  */
 @Singleton
 class DirectTools @Inject constructor(
-    private val planRepository: PlanRepository
+    private val planRepository: PlanRepository,
+    private val gadgetbridgeImporter: GadgetbridgeImporter,
+    private val gbHealthPreferences: GbHealthPreferences
 ) {
 
     val schemas: List<Map<String, Any>> by lazy {
@@ -84,6 +89,22 @@ class DirectTools @Inject constructor(
                         )
                     )
                 )
+            ),
+            mapOf(
+                "type" to "function",
+                "function" to mapOf(
+                    "name" to "get_health",
+                    "description" to "查看手环健康数据（最近睡眠、步数、心率、血氧、压力）",
+                    "parameters" to mapOf(
+                        "type" to "object",
+                        "properties" to mapOf(
+                            "refresh" to mapOf(
+                                "type" to "boolean",
+                                "description" to "是否先尝试重新读取 Gadgetbridge 导出数据（默认 true）"
+                            )
+                        )
+                    )
+                )
             )
         )
     }
@@ -96,6 +117,7 @@ class DirectTools @Inject constructor(
             "create_plan" -> createPlan(args)
             "complete_plan" -> completePlan(args)
             "update_plan_time" -> updatePlanTime(args)
+            "get_health" -> getHealth(args)
             else -> false to "未知工具：$name"
         }
     } catch (e: Exception) {
@@ -159,6 +181,41 @@ class DirectTools @Inject constructor(
             return false to "没找到标题含「$match」的未完成计划。"
         }
         return false to "需要 plan_id 或 match_title"
+    }
+
+    private suspend fun getHealth(args: Map<String, Any?>): Pair<Boolean, String> {
+        // 默认先重读一次导出目录，拿最新数据；失败就退回缓存快照
+        val refresh = (args["refresh"] as? Boolean) ?: (args["refresh"] as? String) != "false"
+        val snapshot = if (refresh) {
+            runCatching { gadgetbridgeImporter.refresh() }.getOrNull()
+                ?: gbHealthPreferences.snapshotOnce()
+        } else {
+            gbHealthPreferences.snapshotOnce()
+        } ?: return false to (
+            "暂无手环数据。提示用户：需要手机上装 Gadgetbridge 并绑定手环，" +
+                "在它的设置里开启自动导出，再到本 App「设置 → 手环健康」选一次导出目录。"
+            )
+        return true to formatHealth(snapshot)
+    }
+
+    private fun formatHealth(s: com.scheduleplan.data.health.GbHealthSnapshot): String = buildString {
+        val date = LocalDate.ofEpochDay(s.dataDay)
+        append("手环数据（${date.monthValue} 月 ${date.dayOfMonth} 日）：")
+        s.lastNightSleep?.let { sleep ->
+            val zone = ZoneId.systemDefault()
+            val start = java.time.Instant.ofEpochMilli(sleep.startTs).atZone(zone)
+                .format(DateTimeFormatter.ofPattern("HH:mm"))
+            val end = java.time.Instant.ofEpochMilli(sleep.endTs).atZone(zone)
+                .format(DateTimeFormatter.ofPattern("HH:mm"))
+            append("\n- 最近睡眠：$start 入睡 $end 醒，共 ${sleep.totalMin / 60}小时${sleep.totalMin % 60}分")
+            append("（深睡 ${sleep.deepMin} 分 / 浅睡 ${sleep.lightMin} 分 / REM ${sleep.remMin} 分）")
+        }
+        if (s.steps > 0) append("\n- 步数：${s.steps}")
+        s.hrResting?.let { append("\n- 静息心率：$it") }
+        s.hrAvg?.let { append("\n- 平均心率：$it") }
+        s.hrMax?.let { append("\n- 最高心率：$it") }
+        s.spo2?.let { append("\n- 血氧：$it%") }
+        s.stress?.let { append("\n- 压力指数：$it") }
     }
 
     private fun parseArgs(argsJson: String): Map<String, Any?> {

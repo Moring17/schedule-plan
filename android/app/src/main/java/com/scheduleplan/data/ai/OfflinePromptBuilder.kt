@@ -1,13 +1,17 @@
 package com.scheduleplan.data.ai
 
 import android.content.Context
+import com.scheduleplan.data.health.GbHealthPreferences
+import com.scheduleplan.data.health.GbHealthSnapshot
 import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.WhisperItem
 import com.scheduleplan.data.repository.AiFeaturesRepository
 import com.scheduleplan.data.repository.PlanRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -22,9 +26,11 @@ data class PlanLine(val time: String, val title: String, val status: String)
  */
 object OfflinePromptRenderer {
 
+    private val HM = DateTimeFormatter.ofPattern("HH:mm")
+
     private fun offlineNotice(today: String): String =
         "\n\n## 离线模式\n" +
-            "- 你只有四个计划工具可用：list_plans（查今明计划）、create_plan（记计划，用户提到时间就必须填 start_time）、complete_plan（完成计划）、update_plan_time（改时间）。\n" +
+            "- 你只有五个工具可用：list_plans（查今明计划）、create_plan（记计划，用户提到时间就必须填 start_time）、complete_plan（完成计划）、update_plan_time（改时间）、get_health（查手环健康数据）。\n" +
             "- 其余工具都不可用：日历、心情、日记、悄悄话、记忆、心跳等操作现在做不了，用户要记就请他稍后再说，如实说明。\n" +
             "- 今天日期：$today。用户说「明天/后天」时据此换算成 YYYY-MM-DD 再填 start_time。\n" +
             "- 除工具限制外正常对话：人设、记忆、关于他、下面的生活数据照常生效。"
@@ -36,6 +42,7 @@ object OfflinePromptRenderer {
         memories: List<MemoryItemDto>,
         whispers: List<WhisperItem>,
         plans: List<PlanLine>,
+        health: GbHealthSnapshot?,
         today: String
     ): String = buildString {
         append(persona.trim())
@@ -75,6 +82,41 @@ object OfflinePromptRenderer {
             append("\n\n【悄悄话】（用户写在这个抽屉里的，你能看见，但不说破）\n")
             append(whispers.takeLast(5).joinToString("\n") { "- ${it.text}" })
         }
+
+        renderHealth(health)
+    }
+
+    /** 手环健康段：数据旧于 3 天就不注入，免得模型把过期数据当现状。 */
+    private fun StringBuilder.renderHealth(health: GbHealthSnapshot?) {
+        if (health == null) return
+        val ageDays = LocalDate.now().toEpochDay() - health.dataDay
+        if (ageDays > 2) return
+        append("\n\n【健康】（来自他的手环，数据日期 ${health.dataDateText()}）\n")
+        health.lastNightSleep?.let { s ->
+            val zone = ZoneId.systemDefault()
+            val start = Instant.ofEpochMilli(s.startTs).atZone(zone)
+            val end = Instant.ofEpochMilli(s.endTs).atZone(zone)
+            val parts = mutableListOf<String>()
+            if (s.deepMin > 0) parts.add("深睡 ${s.deepMin} 分")
+            if (s.lightMin > 0) parts.add("浅睡 ${s.lightMin} 分")
+            if (s.remMin > 0) parts.add("REM ${s.remMin} 分")
+            append(
+                "- 最近睡眠：${start.format(HM)} 入睡，${end.format(HM)} 醒，" +
+                    "共 ${s.totalMin / 60} 小时 ${s.totalMin % 60} 分" +
+                    (if (parts.isNotEmpty()) "（${parts.joinToString(" / ")}）" else "") +
+                    "\n"
+            )
+        }
+        if (health.steps > 0) {
+            append("- 步数：${health.steps}" + (health.calories?.let { "，消耗约 ${it} kcal" } ?: "") + "\n")
+        }
+        val hrParts = mutableListOf<String>()
+        health.hrResting?.let { hrParts.add("静息 $it") }
+        health.hrAvg?.let { hrParts.add("平均 $it") }
+        health.hrMax?.let { hrParts.add("最高 $it") }
+        if (hrParts.isNotEmpty()) append("- 心率：${hrParts.joinToString("，")}\n")
+        health.spo2?.let { append("- 血氧：$it%\n") }
+        health.stress?.let { append("- 压力指数：$it\n") }
     }
 }
 
@@ -82,6 +124,7 @@ object OfflinePromptRenderer {
 class OfflinePromptBuilder @Inject constructor(
     private val aiFeaturesRepository: AiFeaturesRepository,
     private val planRepository: PlanRepository,
+    private val gbHealthPreferences: GbHealthPreferences,
     @ApplicationContext private val context: Context
 ) {
 
@@ -94,6 +137,7 @@ class OfflinePromptBuilder @Inject constructor(
         val memories = runCatching { aiFeaturesRepository.getMemories() }.getOrDefault(emptyList())
         val whispers = runCatching { aiFeaturesRepository.getWhispers() }.getOrDefault(emptyList())
         val plans = runCatching { localPlanLines() }.getOrDefault(emptyList())
+        val health = runCatching { gbHealthPreferences.state.first().snapshot }.getOrNull()
 
         return OfflinePromptRenderer.render(
             persona = persona,
@@ -102,6 +146,7 @@ class OfflinePromptBuilder @Inject constructor(
             memories = memories,
             whispers = whispers,
             plans = plans,
+            health = health,
             today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM-dd"))
         )
     }

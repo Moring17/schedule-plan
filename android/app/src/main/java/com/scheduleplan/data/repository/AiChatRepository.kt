@@ -1,5 +1,7 @@
 package com.scheduleplan.data.repository
 
+import androidx.room.withTransaction
+import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.entity.AiMessageEntity
 import com.scheduleplan.data.prefs.AiDirectSettings
@@ -17,7 +19,8 @@ class AiChatRepository @Inject constructor(
     private val aiMessageDao: AiMessageDao,
     private val aiApiService: AiApiService,
     private val aiChatClient: AiChatClient,
-    private val directChatClient: DirectChatClient
+    private val directChatClient: DirectChatClient,
+    private val db: AppDatabase
 ) {
 
     companion object {
@@ -28,7 +31,8 @@ class AiChatRepository @Inject constructor(
         aiMessageDao.observeMessages(sessionId)
 
     /** 网络优先：拉服务端历史替换本地缓存；离线时回退本地缓存。
-     *  未补录的离线直连消息不会被服务端历史冲掉：先尝试补录，失败则保留在列表尾部。 */
+     *  清空+重插必须在一个事务里完成——否则 Room 会按行发 N 次更新，
+     *  界面跟着从 2 条、3 条…一路闪到 29 条（乱滑的根源）。 */
     suspend fun loadRecent(sessionId: String = SESSION_ID, limit: Int = 50): List<AiMessageEntity> {
         val unuploaded = aiMessageDao.getUnuploaded(sessionId)
         return try {
@@ -38,19 +42,21 @@ class AiChatRepository @Inject constructor(
             val resp = aiApiService.getHistory(sessionId, limit)
             val items = resp.body()?.data.orEmpty()
             val stillUnuploaded = aiMessageDao.getUnuploaded(sessionId)
-            aiMessageDao.clearSession(sessionId)
-            items.forEach { item ->
-                aiMessageDao.insert(
-                    AiMessageEntity(
-                        sessionId = sessionId,
-                        role = item.role,
-                        content = item.content,
-                        thinking = item.thinking,
-                        createdAt = System.currentTimeMillis()
+            db.withTransaction {
+                aiMessageDao.clearSession(sessionId)
+                items.forEach { item ->
+                    aiMessageDao.insert(
+                        AiMessageEntity(
+                            sessionId = sessionId,
+                            role = item.role,
+                            content = item.content,
+                            thinking = item.thinking,
+                            createdAt = System.currentTimeMillis()
+                        )
                     )
-                )
+                }
+                stillUnuploaded.forEach { aiMessageDao.insert(it) }
             }
-            stillUnuploaded.forEach { aiMessageDao.insert(it) }
             aiMessageDao.getRecent(sessionId, limit).reversed()
         } catch (e: Exception) {
             aiMessageDao.getRecent(sessionId, limit).reversed()

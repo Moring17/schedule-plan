@@ -85,7 +85,11 @@ fun ChatScreen(
         if (total > 0) listState.scrollToItem(total - 1)
     }
 
-    // 新消息/流式追加时若在底部附近则跟随（同样用瞬时跳转）
+    // 新消息/流式追加时若在底部附近则跟随（瞬时跳转，微信式钉底）；
+    // 列表整体变短（历史替换中）绝不追滚——逐行替换的中间态是乱滑的来源
+    var lastSeenTotal by remember { mutableStateOf(0) }
+    // 打开页面后首次拿到历史：无条件跳到底部（微信式，默认看到最新一条）
+    var didInitialJump by remember { mutableStateOf(false) }
     LaunchedEffect(
         state.messages.size,
         state.streaming?.content?.length,
@@ -94,6 +98,15 @@ fun ChatScreen(
     ) {
         val total = listState.layoutInfo.totalItemsCount
         if (total == 0) return@LaunchedEffect
+        if (!didInitialJump && state.messages.isNotEmpty()) {
+            didInitialJump = true
+            lastSeenTotal = total
+            listState.scrollToItem(total - 1)
+            return@LaunchedEffect
+        }
+        val growing = total >= lastSeenTotal
+        lastSeenTotal = total
+        if (!growing) return@LaunchedEffect
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
         val nearBottom = lastVisible == -1 || lastVisible >= total - 3
         if (nearBottom) {

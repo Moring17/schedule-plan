@@ -62,6 +62,8 @@ class ChatViewModel @Inject constructor(
     }
 
     fun loadHistory() {
+        // 流式进行中绝不重拉历史：clearSession 会把刚发的消息一起清掉
+        if (_uiState.value.connection == ChatConnection.STREAMING) return
         viewModelScope.launch {
             repository.loadRecent()
         }

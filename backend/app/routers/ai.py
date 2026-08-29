@@ -1,0 +1,569 @@
+"""AI 伴侣路由：chat（SSE）、history、memories、persona、notifications、push-token 等。"""
+
+import json
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.chat import run_chat
+from app.ai.context import load_persona_base
+from app.ai.heartbeat import (
+    heartbeat_state,
+    run_heartbeat,
+    set_heartbeat_on,
+)
+from app.ai.memory import remember
+from app.config import get_settings
+from app.database import get_db
+from app.services.push import set_push_on
+from app.models.ai import (
+    AiMessage,
+    AiNotification,
+    AiPersona,
+    AiSetting,
+    CalEvent,
+    CalMood,
+    DiaryQuote,
+    HerDiaryEntry,
+    MemoryItem,
+    NightNote,
+    PushToken,
+    StoryEntry,
+    Whisper,
+)
+from app.schemas.ai import (
+    CalEventCreate,
+    ChatRequest,
+    HerDiaryCreate,
+    MemoryCreate,
+    MoodUpdate,
+    PersonaUpdate,
+    ProviderUpdate,
+    PushTokenCreate,
+    QuoteCreate,
+    WhisperCreate,
+)
+from app.schemas.common import success
+
+router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
+
+
+def _sse_format(event: dict) -> str:
+    kind = event.pop("kind", "message")
+    return f"event: {kind}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+@router.post("/chat")
+async def chat(
+    payload: ChatRequest,
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    async def event_stream():
+        async for event in run_chat(db, payload.message, payload.session_id):
+            yield _sse_format(event)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+@router.get("/history")
+async def history(
+    session_id: str = "home",
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    rows = (
+        await db.execute(
+            select(AiMessage)
+            .where(AiMessage.session_id == session_id)
+            .order_by(AiMessage.id.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    return success(
+        data=[
+            {
+                "id": m.id,
+                "role": m.role,
+                "content": m.content,
+                "thinking": m.thinking,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in reversed(rows)
+        ],
+        message="获取会话历史成功",
+    )
+
+
+@router.get("/memories")
+async def list_memories(
+    query: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    stmt = select(MemoryItem).order_by(MemoryItem.importance.desc(), MemoryItem.id.desc())
+    if query:
+        stmt = stmt.where(MemoryItem.content.like(f"%{query}%"))
+    rows = (await db.execute(stmt.limit(limit))).scalars().all()
+    return success(
+        data=[
+            {
+                "id": m.id,
+                "type": m.type,
+                "content": m.content,
+                "importance": m.importance,
+                "is_unresolved": m.is_unresolved,
+                "ref_date": m.ref_date.isoformat() if m.ref_date else None,
+                "tags": m.tags,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in rows
+        ],
+        message="获取记忆列表成功",
+    )
+
+
+@router.post("/memories")
+async def create_memory(
+    payload: MemoryCreate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    item = await remember(
+        db,
+        payload.content,
+        type_=payload.type,
+        importance=payload.importance,
+        tags=payload.tags,
+        ref_date=payload.ref_date,
+        source="user",
+    )
+    return success(data={"id": item.id}, message="记忆已保存")
+
+
+@router.delete("/memories/{memory_id}")
+async def delete_memory(
+    memory_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await db.execute(delete(MemoryItem).where(MemoryItem.id == memory_id))
+    await db.commit()
+    return success(message="记忆已删除")
+
+
+async def _load_persona(db: AsyncSession) -> str:
+    row = (
+        await db.execute(select(AiPersona).where(AiPersona.id == 1))
+    ).scalar_one_or_none()
+    if row is not None:
+        return row.content
+    base = load_persona_base()
+    db.add(AiPersona(id=1, content=base))
+    await db.commit()
+    return base
+
+
+@router.get("/persona")
+async def get_persona(db: AsyncSession = Depends(get_db)) -> dict:
+    return success(data={"content": await _load_persona(db)}, message="获取人设成功")
+
+
+@router.put("/persona")
+async def update_persona(
+    payload: PersonaUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = (
+        await db.execute(select(AiPersona).where(AiPersona.id == 1))
+    ).scalar_one_or_none()
+    if row is None:
+        db.add(AiPersona(id=1, content=payload.content))
+    else:
+        row.content = payload.content
+    await db.commit()
+    return success(message="人设已更新")
+
+
+@router.get("/notifications")
+async def notifications(
+    since: int = Query(default=0, ge=0),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    rows = (
+        await db.execute(
+            select(AiNotification)
+            .where(AiNotification.id > since)
+            .order_by(AiNotification.id.desc())
+            .limit(100)
+        )
+    ).scalars().all()
+    return success(
+        data=[
+            {
+                "id": n.id,
+                "type": n.type,
+                "title": n.title,
+                "body": n.body,
+                "created_at": n.created_at.isoformat(),
+            }
+            for n in reversed(rows)
+        ],
+        message="获取通知成功",
+    )
+
+
+@router.post("/push-token")
+async def register_push_token(
+    payload: PushTokenCreate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    existing = (
+        await db.execute(
+            select(PushToken).where(
+                PushToken.channel == payload.channel, PushToken.token == payload.token
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is None:
+        db.add(
+            PushToken(
+                channel=payload.channel,
+                token=payload.token,
+                device=payload.device,
+            )
+        )
+        await db.commit()
+    return success(message="推送 token 已注册")
+
+
+@router.get("/heartbeat")
+async def heartbeat_status(db: AsyncSession = Depends(get_db)) -> dict:
+    st = await heartbeat_state(db)
+    s = get_settings()
+    return success(
+        data={
+            "on": st["on"],
+            "push_on": st["push_on"],
+            "count": st["count"],
+            "max": st["max"],
+            "last_at": st["last_at"].isoformat() if st["last_at"] else None,
+            "provider": s.PUSH_PROVIDER,
+            "topic_configured": bool(s.NTFY_TOPIC),
+        },
+        message="获取心跳状态成功",
+    )
+
+
+@router.post("/heartbeat")
+async def heartbeat_switch(
+    on: bool,
+    push_on: bool | None = None,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await set_heartbeat_on(db, on)
+    data: dict = {"on": on}
+    if push_on is not None:
+        await set_push_on(db, push_on)
+        data["push_on"] = push_on
+    return success(data=data, message="心跳开关已更新")
+
+
+@router.post("/heartbeat/trigger")
+async def trigger_heartbeat(
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """调试/验收端点：立即执行一次心跳（跳过时间窗与 40 分钟条件，仍遵守开关与配额）。"""
+    result = await run_heartbeat(db, force_window=True, force_idle=True)
+    if result.get("ok"):
+        return success(data=result, message="心跳已执行")
+    return success(data=result, message=result.get("reason", "心跳未执行"))
+
+
+@router.get("/provider")
+async def get_provider(db: AsyncSession = Depends(get_db)) -> dict:
+    row = (
+        await db.execute(select(AiSetting).where(AiSetting.key == "provider_override"))
+    ).scalar_one_or_none()
+    effective = row.value if row is not None else get_settings().AI_PROVIDER
+    return success(data={"provider": effective, "model": get_settings().AI_MODEL})
+
+
+@router.put("/provider")
+async def set_provider(
+    payload: ProviderUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = (
+        await db.execute(select(AiSetting).where(AiSetting.key == "provider_override"))
+    ).scalar_one_or_none()
+    if row is None:
+        db.add(AiSetting(key="provider_override", value=payload.provider))
+    else:
+        row.value = payload.provider
+    await db.commit()
+    return success(data={"provider": payload.provider}, message="默认提供方已更新")
+
+
+# ---------- 悄悄话 ----------
+
+
+@router.get("/whispers")
+async def list_whispers(
+    limit: int = Query(default=200, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    rows = (
+        await db.execute(select(Whisper).order_by(Whisper.id.desc()).limit(limit))
+    ).scalars().all()
+    return success(
+        data=[
+            {
+                "id": w.id,
+                "who": w.who,
+                "text": w.text,
+                "created_at": w.created_at.isoformat(),
+            }
+            for w in reversed(rows)
+        ],
+        message="获取悄悄话成功",
+    )
+
+
+@router.post("/whispers")
+async def create_whisper(
+    payload: WhisperCreate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    db.add(Whisper(who=payload.who, text=payload.text))
+    await db.commit()
+    return success(message="已放下")
+
+
+@router.delete("/whispers/{whisper_id}")
+async def delete_whisper(
+    whisper_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await db.execute(delete(Whisper).where(Whisper.id == whisper_id))
+    await db.commit()
+    return success(message="已删除")
+
+
+# ---------- 日历 ----------
+
+
+@router.get("/cal")
+async def get_calendar(
+    year: int = Query(ge=2000, le=2100),
+    month: int = Query(ge=1, le=12),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    start = date(year, month, 1)
+    end = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    events = (
+        await db.execute(
+            select(CalEvent)
+            .where(CalEvent.date >= start, CalEvent.date < end)
+            .order_by(CalEvent.date.asc(), CalEvent.time.asc())
+        )
+    ).scalars().all()
+    moods = (
+        await db.execute(select(CalMood).where(CalMood.date >= start, CalMood.date < end))
+    ).scalars().all()
+    return success(
+        data={
+            "events": [
+                {
+                    "id": e.id,
+                    "date": e.date.isoformat(),
+                    "text": e.text,
+                    "time": e.time,
+                    "yearly": e.yearly,
+                    "special": e.special,
+                }
+                for e in events
+            ],
+            "moods": {
+                m.date.isoformat(): {"mood": m.mood, "note": m.note}
+                for m in moods
+            },
+        },
+        message="获取日历成功",
+    )
+
+
+@router.post("/cal/events")
+async def add_cal_event(
+    payload: CalEventCreate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    db.add(
+        CalEvent(
+            date=payload.date,
+            text=payload.text,
+            time=payload.time,
+            yearly=payload.yearly,
+            special=payload.special,
+        )
+    )
+    await db.commit()
+    return success(message="已记入日历")
+
+
+@router.delete("/cal/events/{event_id}")
+async def remove_cal_event(
+    event_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await db.execute(delete(CalEvent).where(CalEvent.id == event_id))
+    await db.commit()
+    return success(message="日历事件已删除")
+
+
+@router.put("/cal/mood")
+async def update_mood(
+    payload: MoodUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = (
+        await db.execute(select(CalMood).where(CalMood.date == payload.date))
+    ).scalar_one_or_none()
+    if row is None:
+        db.add(CalMood(date=payload.date, mood=payload.mood, note=payload.note))
+    else:
+        row.mood = payload.mood
+        row.note = payload.note
+    await db.commit()
+    return success(message="心情已记录")
+
+
+# ---------- 日记 ----------
+
+
+def _story_out(s: StoryEntry) -> dict:
+    return {
+        "id": s.id,
+        "date": s.date.isoformat(),
+        "title": s.title,
+        "content": s.content,
+        "keywords": s.keywords,
+        "intensity": s.intensity,
+        "valence": s.valence,
+        "arousal": s.arousal,
+        "unresolved": s.unresolved,
+        "created_at": s.created_at.isoformat(),
+    }
+
+
+@router.get("/diary")
+async def get_diary(
+    view: str = Query(default="timeline", pattern="^(timeline|wall|hers|night|quotes)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    if view in ("timeline", "wall"):
+        rows = (
+            await db.execute(
+                select(StoryEntry)
+                .order_by(StoryEntry.date.desc(), StoryEntry.id.desc())
+                .limit(limit)
+            )
+        ).scalars().all()
+        return success(data=[_story_out(s) for s in rows], message="获取日记成功")
+    if view == "hers":
+        rows = (
+            await db.execute(
+                select(HerDiaryEntry).order_by(HerDiaryEntry.id.desc()).limit(limit)
+            )
+        ).scalars().all()
+        return success(
+            data=[
+                {"id": h.id, "text": h.text, "created_at": h.created_at.isoformat()}
+                for h in rows
+            ],
+            message="获取你的本子成功",
+        )
+    if view == "night":
+        rows = (
+            await db.execute(
+                select(NightNote)
+                .order_by(NightNote.date.desc(), NightNote.id.desc())
+                .limit(limit)
+            )
+        ).scalars().all()
+        return success(
+            data=[
+                {
+                    "id": n.id,
+                    "date": n.date.isoformat(),
+                    "time": n.time,
+                    "content": n.content,
+                }
+                for n in rows
+            ],
+            message="获取夜记成功",
+        )
+    rows = (
+        await db.execute(
+            select(DiaryQuote)
+            .where(DiaryQuote.retired_at.is_(None))
+            .order_by(DiaryQuote.id.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    return success(
+        data=[
+            {
+                "id": q.id,
+                "quote": q.quote,
+                "note": q.note,
+                "ref_date": q.ref_date.isoformat() if q.ref_date else None,
+            }
+            for q in rows
+        ],
+        message="获取摘录成功",
+    )
+
+
+@router.post("/diary/hers")
+async def add_her_diary(
+    payload: HerDiaryCreate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    db.add(HerDiaryEntry(text=payload.text))
+    await db.commit()
+    return success(message="已记下")
+
+
+@router.post("/diary/quotes")
+async def add_quote(
+    payload: QuoteCreate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    active = (
+        await db.execute(select(DiaryQuote).where(DiaryQuote.retired_at.is_(None)))
+    ).scalars().all()
+    if len(active) >= 10:
+        oldest = min(active, key=lambda q: q.id)
+        oldest.retired_at = datetime.now()
+    db.add(DiaryQuote(quote=payload.quote, note=payload.note, ref_date=payload.ref_date))
+    await db.commit()
+    return success(message="已摘录")
+
+
+@router.delete("/diary/quotes/{quote_id}")
+async def remove_quote(
+    quote_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await db.execute(delete(DiaryQuote).where(DiaryQuote.id == quote_id))
+    await db.commit()
+    return success(message="摘录已删除")

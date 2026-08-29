@@ -54,6 +54,9 @@ class Plan(TimestampMixin, Base):
         nullable=False,
     )
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    source: Mapped[str] = mapped_column(
+        String(10), default="user", server_default="user", nullable=False
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     tags: Mapped[list["Tag"]] = relationship(  # noqa: F821

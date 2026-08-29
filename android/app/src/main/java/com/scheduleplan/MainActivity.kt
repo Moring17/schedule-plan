@@ -7,13 +7,24 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
+import com.scheduleplan.data.notification.NotificationHelper
+import com.scheduleplan.data.repository.AiFeaturesRepository
 import com.scheduleplan.ui.navigation.NavGraph
 import com.scheduleplan.ui.theme.SchedulePlanTheme
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    @Inject
+    lateinit var aiFeaturesRepository: AiFeaturesRepository
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -23,6 +34,33 @@ class MainActivity : ComponentActivity() {
                 val navController = rememberNavController()
                 NavGraph(navController = navController)
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        fetchNewAiNotifications()
+    }
+
+    /** 拉取服务端新通知并弹本地通知（按 id 去重；后端睡眠恢复后打开 App 即补收便条）。 */
+    private fun fetchNewAiNotifications() {
+        val prefs = getSharedPreferences("ai_notifications", MODE_PRIVATE)
+        val lastId = prefs.getLong("last_id", 0L)
+        lifecycleScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                runCatching { aiFeaturesRepository.getNotifications(lastId) }
+                    .getOrDefault(emptyList())
+            }
+            if (items.isEmpty()) return@launch
+            items.forEach { item ->
+                NotificationHelper.notifyAi(
+                    this@MainActivity,
+                    (item.id % Int.MAX_VALUE).toInt(),
+                    item.title,
+                    item.body
+                )
+            }
+            prefs.edit().putLong("last_id", items.maxOf { it.id }).apply()
         }
     }
 

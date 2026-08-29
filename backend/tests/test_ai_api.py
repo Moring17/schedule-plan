@@ -1,0 +1,166 @@
+"""AI 伴侣接口冒烟测试（需要本机 MySQL 可用，否则自动跳过）。"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+def _db_available() -> bool:
+    try:
+        import pymysql
+
+        from app.config import get_settings
+
+        s = get_settings()
+        conn = pymysql.connect(
+            host=s.MYSQL_HOST,
+            port=s.MYSQL_PORT,
+            user=s.MYSQL_USER,
+            password=s.MYSQL_PASSWORD,
+            database=s.MYSQL_DATABASE,
+            connect_timeout=3,
+        )
+        conn.close()
+        return True
+    except Exception:
+        return False
+
+
+pytestmark = pytest.mark.skipif(
+    not _db_available(), reason="MySQL 不可用，跳过 AI 接口冒烟测试"
+)
+
+
+@pytest.fixture()
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def test_memories_crud(client: TestClient) -> None:
+    r = client.post("/api/v1/ai/memories", json={"content": "冒烟测试记忆", "importance": 4})
+    assert r.status_code == 200
+    mid = r.json()["data"]["id"]
+    r = client.get("/api/v1/ai/memories")
+    assert r.status_code == 200
+    assert any(m["id"] == mid for m in r.json()["data"])
+    r = client.delete(f"/api/v1/ai/memories/{mid}")
+    assert r.status_code == 200
+
+
+def test_persona_roundtrip(client: TestClient) -> None:
+    r = client.get("/api/v1/ai/persona")
+    assert r.status_code == 200
+    original = r.json()["data"]["content"]
+    r = client.put("/api/v1/ai/persona", json={"content": original + "\n# 测试追加"})
+    assert r.status_code == 200
+    r = client.get("/api/v1/ai/persona")
+    assert r.json()["data"]["content"].endswith("# 测试追加")
+    client.put("/api/v1/ai/persona", json={"content": original})
+
+
+def test_push_token_and_provider(client: TestClient) -> None:
+    r = client.post(
+        "/api/v1/ai/push-token", json={"channel": "ntfy", "token": "smoke-token"}
+    )
+    assert r.status_code == 200
+    r = client.get("/api/v1/ai/provider")
+    assert r.status_code == 200
+    assert "provider" in r.json()["data"]
+
+
+def test_chat_returns_sse_error_without_key(client: TestClient) -> None:
+    from app.config import get_settings
+
+    if get_settings().AI_API_KEY:
+        pytest.skip("已配置 API Key，跳过无 Key 错误路径测试")
+    with client.stream("POST", "/api/v1/ai/chat", json={"message": "你好"}) as resp:
+        body = resp.read().decode("utf-8")
+    assert "event: error" in body
+
+
+def test_whispers_roundtrip(client: TestClient) -> None:
+    r = client.post("/api/v1/ai/whispers", json={"who": "her", "text": "测试悄悄话"})
+    assert r.status_code == 200
+    r = client.get("/api/v1/ai/whispers")
+    target = next(
+        (w for w in r.json()["data"] if w["text"] == "测试悄悄话"), None
+    )
+    assert target is not None
+    r = client.delete(f"/api/v1/ai/whispers/{target['id']}")
+    assert r.status_code == 200
+
+
+def test_calendar_roundtrip(client: TestClient) -> None:
+    r = client.post(
+        "/api/v1/ai/cal/events", json={"date": "2026-08-30", "text": "测试事件"}
+    )
+    assert r.status_code == 200
+    r = client.put(
+        "/api/v1/ai/cal/mood", json={"date": "2026-08-30", "mood": "开心"}
+    )
+    assert r.status_code == 200
+    r = client.get("/api/v1/ai/cal", params={"year": 2026, "month": 8})
+    data = r.json()["data"]
+    event = next(e for e in data["events"] if e["text"] == "测试事件")
+    assert data["moods"].get("2026-08-30", {}).get("mood") == "开心"
+    r = client.delete(f"/api/v1/ai/cal/events/{event['id']}")
+    assert r.status_code == 200
+
+
+def test_diary_roundtrip(client: TestClient) -> None:
+    r = client.post("/api/v1/ai/diary/hers", json={"text": "测试本子"})
+    assert r.status_code == 200
+    r = client.post("/api/v1/ai/diary/quotes", json={"quote": "测试摘录", "note": "备注"})
+    assert r.status_code == 200
+    r = client.get("/api/v1/ai/diary", params={"view": "hers"})
+    assert any(h["text"] == "测试本子" for h in r.json()["data"])
+    r = client.get("/api/v1/ai/diary", params={"view": "quotes"})
+    quote = next(
+        (q for q in r.json()["data"] if q["quote"] == "测试摘录"), None
+    )
+    assert quote is not None
+    r = client.delete(f"/api/v1/ai/diary/quotes/{quote['id']}")
+    assert r.status_code == 200
+
+
+def test_heartbeat_status_and_switch(client: TestClient) -> None:
+    r = client.get("/api/v1/ai/heartbeat")
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert "on" in data and "count" in data and "max" in data
+    original_on = data["on"]
+
+    try:
+        r = client.post("/api/v1/ai/heartbeat", params={"on": False})
+        assert r.status_code == 200
+        r = client.get("/api/v1/ai/heartbeat")
+        assert r.json()["data"]["on"] is False
+
+        r = client.post(
+            "/api/v1/ai/heartbeat", params={"on": True, "push_on": False}
+        )
+        assert r.status_code == 200
+        r = client.get("/api/v1/ai/heartbeat")
+        data = r.json()["data"]
+        assert data["on"] is True
+        assert data["push_on"] is False
+    finally:
+        client.post(
+            "/api/v1/ai/heartbeat",
+            params={"on": original_on, "push_on": True},
+        )
+
+
+def test_heartbeat_trigger_respects_switch(client: TestClient) -> None:
+    """开关关闭时触发心跳应直接拒绝（不调用 LLM）。"""
+    r = client.get("/api/v1/ai/heartbeat")
+    original_on = r.json()["data"]["on"]
+    try:
+        client.post("/api/v1/ai/heartbeat", params={"on": False})
+        r = client.post("/api/v1/ai/heartbeat/trigger")
+        assert r.status_code == 200
+        assert r.json()["data"]["ok"] is False
+    finally:
+        client.post("/api/v1/ai/heartbeat", params={"on": original_on})

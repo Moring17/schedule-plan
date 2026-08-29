@@ -1,0 +1,141 @@
+"""AI 伴侣对话编排：上下文组装 → LLM 流式 → 工具循环 → 持久化。"""
+
+import json
+from collections.abc import AsyncIterator
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import get_settings
+from app.models.ai import AiMessage
+from app.ai.context import _history_messages, build_system_prompt
+from app.ai.llm import LLMClient, LLMError
+from app.ai.tools import TOOL_SPECS, execute_tool
+
+SESSION_ID = "home"
+MAX_HISTORY = 20
+
+
+def _sse_event(kind: str, data: dict[str, Any]) -> dict[str, Any]:
+    return {"kind": kind, **data}
+
+
+async def run_chat(
+    db: AsyncSession,
+    user_text: str,
+    session_id: str = SESSION_ID,
+) -> AsyncIterator[dict[str, Any]]:
+    """执行一轮对话，产出 SSE 事件流。
+
+    事件：thinking / delta / tool / tool_result / done / error
+    """
+    user_text = (user_text or "").strip()
+    if not user_text:
+        yield _sse_event("error", {"message": "消息不能为空"})
+        return
+
+    db.add(AiMessage(session_id=session_id, role="user", content=user_text[:4000]))
+    await db.commit()
+
+    try:
+        system_prompt = await build_system_prompt(db, session_id)
+        history = await _history_messages(db, session_id, limit=MAX_HISTORY)
+        history.append({"role": "user", "content": user_text})
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
+        messages.extend(history)
+
+        client = LLMClient()
+        max_rounds = get_settings().AI_MAX_TOOL_ROUNDS
+        final_content = ""
+        final_thinking = ""
+
+        for _round in range(max_rounds):
+            content_parts: list[str] = []
+            thinking_parts: list[str] = []
+            tool_calls: dict[int, dict[str, Any]] = {}
+            finish_reason: str | None = None
+
+            async for event in client.stream_chat(messages, tools=TOOL_SPECS):
+                kind = event["kind"]
+                if kind == "thinking":
+                    thinking_parts.append(event["text"])
+                    yield _sse_event("thinking", {"text": event["text"]})
+                elif kind == "delta":
+                    content_parts.append(event["text"])
+                    yield _sse_event("delta", {"text": event["text"]})
+                elif kind == "tool_call":
+                    idx = event["index"]
+                    slot = tool_calls.setdefault(idx, {"id": "", "name": "", "arguments": ""})
+                    if event["id"]:
+                        slot["id"] = event["id"]
+                    if event["name"]:
+                        slot["name"] += event["name"]
+                    slot["arguments"] += event["arguments"]
+                elif kind == "finish":
+                    finish_reason = event["finish_reason"]
+
+            content = "".join(content_parts)
+            thinking = "".join(thinking_parts)
+            final_content = content or final_content
+            final_thinking = thinking or final_thinking
+
+            calls = [tool_calls[k] for k in sorted(tool_calls)]
+            if not calls or finish_reason != "tool_calls":
+                break
+
+            # 组装 assistant 消息（含工具调用）与 tool 结果
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": content or None,
+                    "tool_calls": [
+                        {
+                            "id": c["id"],
+                            "type": "function",
+                            "function": {"name": c["name"], "arguments": c["arguments"] or "{}"},
+                        }
+                        for c in calls
+                    ],
+                }
+            )
+            for c in calls:
+                try:
+                    args = json.loads(c["arguments"] or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                yield _sse_event("tool", {"name": c["name"], "input": args})
+                result = await execute_tool(db, c["name"], args)
+                ok = bool(result.get("ok"))
+                summary = result.get("message") or ("" if ok else result.get("error", "失败"))
+                yield _sse_event(
+                    "tool_result",
+                    {"name": c["name"], "ok": ok, "summary": summary},
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": c["id"],
+                        "content": json.dumps(result, ensure_ascii=False),
+                    }
+                )
+            # 下一轮继续生成
+            continue
+
+        if not final_content and not final_thinking:
+            yield _sse_event("error", {"message": "AI 没有返回内容"})
+            return
+
+        assistant = AiMessage(
+            session_id=session_id,
+            role="assistant",
+            content=final_content[:8000] or "（本轮仅执行了工具操作）",
+            thinking=(final_thinking or None)[:8000] if final_thinking else None,
+        )
+        db.add(assistant)
+        await db.commit()
+        await db.refresh(assistant)
+        yield _sse_event("done", {"message_id": assistant.id})
+    except LLMError as exc:
+        yield _sse_event("error", {"message": str(exc)})
+    except Exception as exc:  # 兜底：不让对话把服务带崩
+        yield _sse_event("error", {"message": f"对话失败: {exc}"})

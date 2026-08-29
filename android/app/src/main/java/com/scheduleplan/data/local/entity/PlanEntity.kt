@@ -40,5 +40,8 @@ data class PlanEntity(
     val updatedAt: Long = System.currentTimeMillis(),
 
     @ColumnInfo(name = "deleted_at")
-    val deletedAt: Long? = null
+    val deletedAt: Long? = null,
+
+    @ColumnInfo(name = "source")
+    val source: String = "user"
 )

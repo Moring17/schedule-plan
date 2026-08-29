@@ -1,0 +1,380 @@
+package com.scheduleplan.ui.screens.partner
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ChatBubble
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    onOpenWhispers: () -> Unit = {},
+    onOpenCalendar: () -> Unit = {},
+    onOpenDiary: () -> Unit = {},
+    onOpenMemories: () -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
+    viewModel: ChatViewModel = hiltViewModel()
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    // 断线自恢复：Partner 页可见期间每 15 秒探测一次后端，恢复后自动重连
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(15_000)
+            if (viewModel.backendHealthy()) {
+                viewModel.recoverConnection()
+            }
+        }
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = MaterialTheme.colorScheme.surface,
+                drawerContentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                Text(
+                    text = "Partner 的家",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(20.dp, 28.dp, 20.dp, 14.dp)
+                )
+                SidebarItem(Icons.Outlined.ChatBubble, "悄悄话") {
+                    scope.launch { drawerState.close() }
+                    onOpenWhispers()
+                }
+                SidebarItem(Icons.Outlined.CalendarMonth, "日历") {
+                    scope.launch { drawerState.close() }
+                    onOpenCalendar()
+                }
+                SidebarItem(Icons.AutoMirrored.Outlined.MenuBook, "日记") {
+                    scope.launch { drawerState.close() }
+                    onOpenDiary()
+                }
+                SidebarItem(Icons.Outlined.Psychology, "记忆") {
+                    scope.launch { drawerState.close() }
+                    onOpenMemories()
+                }
+                SidebarItem(Icons.Outlined.Notifications, "通知") {
+                    scope.launch { drawerState.close() }
+                    onOpenNotifications()
+                }
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+        ) {
+            PartnerTopBar(
+                connection = state.connection,
+                onTitleClick = { scope.launch { drawerState.open() } }
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 14.dp,
+                    vertical = 12.dp
+                )
+            ) {
+                if (state.messages.isEmpty() && state.streaming == null) {
+                    item { EmptyHint() }
+                }
+                items(state.messages, key = { it.id }) { message ->
+                    MessageBubble(message)
+                }
+                state.streaming?.let { streaming ->
+                    item(key = "streaming") { MessageBubble(streaming) }
+                }
+                state.toolStatus?.let { status ->
+                    item(key = "tool") { ToolStatusRow(status) }
+                }
+                if (state.connection == ChatConnection.ERROR) {
+                    item(key = "error") {
+                        ErrorBanner(
+                            message = state.error ?: "连接失败",
+                            onRetry = { viewModel.send() }
+                        )
+                    }
+                }
+            }
+
+            InputBar(
+                text = state.input,
+                enabled = state.connection != ChatConnection.STREAMING,
+                onChange = viewModel::onInputChange,
+                onSend = viewModel::send
+            )
+        }
+    }
+}
+
+@Composable
+private fun SidebarItem(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge
+        )
+    }
+}
+
+@Composable
+private fun PartnerTopBar(connection: ChatConnection, onTitleClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onTitleClick() }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Menu,
+            contentDescription = "菜单",
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "Partner",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(
+                    when (connection) {
+                        ChatConnection.STREAMING -> MaterialTheme.colorScheme.tertiary
+                        ChatConnection.ERROR -> MaterialTheme.colorScheme.error
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                )
+        )
+    }
+}
+
+@Composable
+private fun EmptyHint() {
+    Text(
+        text = "和他说点什么吧。",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 48.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+    )
+}
+
+@Composable
+private fun MessageBubble(message: ChatMessageUi) {
+    val isUser = message.role == "user"
+    val maxBubbleWidth = LocalConfiguration.current.screenWidthDp.dp * 2f / 3f
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            modifier = Modifier
+                .wrapContentWidth()
+                .widthIn(max = maxBubbleWidth)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 16.dp,
+                        topEnd = 16.dp,
+                        bottomStart = if (isUser) 16.dp else 4.dp,
+                        bottomEnd = if (isUser) 4.dp else 16.dp
+                    )
+                ),
+            color = if (isUser) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f)
+            },
+            tonalElevation = 1.dp
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                if (message.thinking != null) {
+                    Text(
+                        text = "已思考",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 4.dp)
+                    )
+                }
+                Text(
+                    text = message.content.ifBlank { "…" },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolStatusRow(status: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 2.dp
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = status,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ErrorBanner(message: String, onRetry: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                text = "重试",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier
+                    .padding(start = 12.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { onRetry() }
+                    .padding(6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun InputBar(
+    text: String,
+    enabled: Boolean,
+    onChange: (String) -> Unit,
+    onSend: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = onChange,
+            modifier = Modifier.weight(1f),
+            placeholder = { Text("和他说点什么…") },
+            shape = RoundedCornerShape(20.dp),
+            maxLines = 4,
+            enabled = enabled
+        )
+        Spacer(Modifier.width(8.dp))
+        IconButton(
+            onClick = onSend,
+            enabled = enabled && text.isNotBlank()
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Send,
+                contentDescription = "发送",
+                tint = if (enabled && text.isNotBlank()) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+        }
+    }
+}

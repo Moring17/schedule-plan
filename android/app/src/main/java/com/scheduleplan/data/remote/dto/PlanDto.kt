@@ -12,5 +12,6 @@ data class PlanDto(
     @SerializedName("status") val status: String? = null,
     @SerializedName("tag_ids") val tagIds: List<Long>? = null,
     @SerializedName("created_at") val createdAt: String? = null,
-    @SerializedName("updated_at") val updatedAt: String? = null
+    @SerializedName("updated_at") val updatedAt: String? = null,
+    @SerializedName("source") val source: String? = null
 )

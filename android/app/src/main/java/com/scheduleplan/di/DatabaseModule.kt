@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.scheduleplan.data.local.AppDatabase
+import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
@@ -33,9 +34,14 @@ object DatabaseModule {
                 MIGRATION_2_3,
                 MIGRATION_3_4,
                 MIGRATION_4_5,
-                MIGRATION_5_6
+                MIGRATION_5_6,
+                MIGRATION_6_7,
+                MIGRATION_7_8
             )
             .build()
+
+    @Provides
+    fun provideAiMessageDao(database: AppDatabase): AiMessageDao = database.aiMessageDao()
 
     @Provides
     fun providePlanDao(database: AppDatabase): PlanDao = database.planDao()
@@ -88,6 +94,28 @@ object DatabaseModule {
             db.execSQL(
                 "CREATE INDEX IF NOT EXISTS index_plan_tag_cross_tag_id ON plan_tag_cross(tag_id)"
             )
+        }
+    }
+
+    private val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `ai_messages` (" +
+                    "`id` INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, " +
+                    "`session_id` TEXT NOT NULL, `role` TEXT NOT NULL, " +
+                    "`content` TEXT NOT NULL, `thinking` TEXT, " +
+                    "`created_at` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS index_ai_messages_session_id " +
+                    "ON ai_messages(session_id)"
+            )
+        }
+    }
+
+    private val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE plans ADD COLUMN source TEXT NOT NULL DEFAULT 'user'")
         }
     }
 }

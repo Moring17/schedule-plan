@@ -72,6 +72,7 @@ class PlanRepository @Inject constructor(
             endTime = plan.endTime?.toEpochMillis(),
             priority = plan.priority.value,
             status = plan.status.label,
+            source = plan.source,
             createdAt = now,
             updatedAt = now
         )
@@ -97,6 +98,7 @@ class PlanRepository @Inject constructor(
             endTime = plan.endTime?.toEpochMillis(),
             priority = plan.priority.value,
             status = plan.status.label,
+            source = plan.source,
             isSynced = false,
             serverId = existing?.serverId,
             createdAt = existing?.createdAt ?: plan.createdAt.toEpochMillis(),
@@ -400,6 +402,7 @@ class PlanRepository @Inject constructor(
         status = statusLabelFromServer(status),
         isSynced = true,
         serverId = serverId,
+        source = source ?: "user",
         createdAt = createdAt?.let { parseIsoTime(it) }?.toEpochMillis() ?: System.currentTimeMillis(),
         updatedAt = updatedAt?.let { parseIsoTime(it) }?.toEpochMillis() ?: System.currentTimeMillis()
     )
@@ -418,7 +421,8 @@ class PlanRepository @Inject constructor(
         createdAt = plan.createdAt.toLocalDateTime(),
         updatedAt = plan.updatedAt.toLocalDateTime(),
         deletedAt = plan.deletedAt?.toLocalDateTime(),
-        tags = tags.map { it.toDomain() }
+        tags = tags.map { it.toDomain() },
+        source = plan.source
     )
 
     private fun PlanEntity.toDomain(): Plan = Plan(
@@ -432,7 +436,8 @@ class PlanRepository @Inject constructor(
         isSynced = isSynced,
         createdAt = createdAt.toLocalDateTime(),
         updatedAt = updatedAt.toLocalDateTime(),
-        deletedAt = deletedAt?.toLocalDateTime()
+        deletedAt = deletedAt?.toLocalDateTime(),
+        source = source
     )
 
     private fun TagEntity.toDomain(): Tag = Tag(

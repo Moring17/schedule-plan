@@ -1,6 +1,7 @@
 package com.scheduleplan.di
 
 import com.scheduleplan.BuildConfig
+import com.scheduleplan.data.remote.AiApiService
 import com.scheduleplan.data.remote.ApiService
 import dagger.Module
 import dagger.Provides
@@ -45,4 +46,9 @@ object NetworkModule {
     @Singleton
     fun provideApiService(retrofit: Retrofit): ApiService =
         retrofit.create(ApiService::class.java)
+
+    @Provides
+    @Singleton
+    fun provideAiApiService(retrofit: Retrofit): AiApiService =
+        retrofit.create(AiApiService::class.java)
 }

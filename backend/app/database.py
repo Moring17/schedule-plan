@@ -17,6 +17,9 @@ engine = create_async_engine(
     settings.database_url,
     echo=settings.DEBUG,
     pool_pre_ping=True,
+    pool_recycle=1800,  # 睡眠/长闲后回收陈旧连接，避免复用已断开的 TCP 连接
+    pool_size=10,
+    max_overflow=20,
 )
 
 AsyncSessionLocal = async_sessionmaker(

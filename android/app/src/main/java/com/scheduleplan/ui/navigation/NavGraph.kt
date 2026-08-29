@@ -8,6 +8,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.scheduleplan.ui.screens.plan.PlanDetailScreen
 import com.scheduleplan.ui.screens.plan.PlanEditScreen
+import com.scheduleplan.ui.screens.calendar.CalendarScreen
+import com.scheduleplan.ui.screens.diary.DiaryScreen
+import com.scheduleplan.ui.screens.memories.MemoriesScreen
+import com.scheduleplan.ui.screens.notifications.NotificationSettingsScreen
+import com.scheduleplan.ui.screens.whispers.WhispersScreen
 import com.scheduleplan.ui.screens.search.SearchScreen
 import com.scheduleplan.ui.screens.tag.TagManageScreen
 
@@ -27,8 +32,43 @@ fun NavGraph(navController: NavHostController) {
                 },
                 onNavigateToSearch = {
                     navController.navigate(Screen.Search.route)
+                },
+                onOpenWhispers = {
+                    navController.navigate(Screen.Whispers.route)
+                },
+                onOpenCalendar = {
+                    navController.navigate(Screen.Calendar.route)
+                },
+                onOpenDiary = {
+                    navController.navigate(Screen.Diary.route)
+                },
+                onOpenMemories = {
+                    navController.navigate(Screen.Memories.route)
+                },
+                onOpenNotifications = {
+                    navController.navigate(Screen.Notifications.route)
                 }
             )
+        }
+
+        composable(Screen.Whispers.route) {
+            WhispersScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.Calendar.route) {
+            CalendarScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.Diary.route) {
+            DiaryScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.Memories.route) {
+            MemoriesScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.Notifications.route) {
+            NotificationSettingsScreen(onBack = { navController.popBackStack() })
         }
 
         composable(

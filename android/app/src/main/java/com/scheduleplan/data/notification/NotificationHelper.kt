@@ -18,6 +18,9 @@ object NotificationHelper {
     const val DAILY_CHANNEL_ID = "daily_plan_reminder"
     private const val DAILY_CHANNEL_NAME = "每日计划提醒"
 
+    const val AI_CHANNEL_ID = "ai_partner"
+    private const val AI_CHANNEL_NAME = "AI 伴侣"
+
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
@@ -34,6 +37,27 @@ object NotificationHelper {
                 NotificationManager.IMPORTANCE_DEFAULT
             )
         )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                AI_CHANNEL_ID,
+                AI_CHANNEL_NAME,
+                NotificationManager.IMPORTANCE_DEFAULT
+            )
+        )
+    }
+
+    /** AI 伴侣通知（心跳便条 / AI 主动消息）。同一通知 id 覆盖更新。 */
+    fun notifyAi(context: Context, id: Int, title: String, body: String) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val notification = NotificationCompat.Builder(context, AI_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(id, notification)
     }
 
     /**

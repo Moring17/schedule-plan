@@ -50,3 +50,8 @@ temp/
 
 # --- 内部验证文件 ---
 .agents/
+
+# --- 参考/资料目录，不纳入版本库 ---
+docs/dwell-on-something-main/
+docs/hardware/
+docs/学习计划/

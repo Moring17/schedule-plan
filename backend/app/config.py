@@ -24,6 +24,27 @@ class Settings(BaseSettings):
     MYSQL_PASSWORD: str = ""
     MYSQL_DATABASE: str = "schedule_plan"
 
+    # AI 伴侣（OpenAI 兼容，DeepSeek / GPT 可切换）
+    AI_PROVIDER: str = "deepseek"
+    AI_BASE_URL: str = "https://api.deepseek.com"
+    AI_API_KEY: str = ""
+    AI_MODEL: str = "deepseek-v4-flash"
+    AI_TEMPERATURE: float = 0.7
+    AI_MAX_TOOL_ROUNDS: int = 8
+    AI_CONTEXT_TOKEN_BUDGET: int = 16000
+
+    # 服务器主动推送（ntfy 起步，后续小米推送 / FCM）
+    PUSH_PROVIDER: str = "none"  # none | ntfy | mipush | fcm
+    NTFY_BASE_URL: str = "https://ntfy.sh"
+    NTFY_TOPIC: str = ""
+
+    # 心跳调度
+    HEARTBEAT_SCHEDULER: bool = True  # 测试环境置 false 禁用调度器
+    HEARTBEAT_INTERVAL_SECONDS: int = 90
+    HEARTBEAT_MAX_PER_NIGHT: int = 2
+    HEARTBEAT_MIN_INTERVAL_MINUTES: int = 190
+    HEARTBEAT_IDLE_MINUTES: int = 40
+
     @property
     def database_url(self) -> str:
         """构造 SQLAlchemy 异步连接串（aiomysql 驱动）。"""

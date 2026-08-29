@@ -1,0 +1,23 @@
+package com.scheduleplan.ui.screens.partner
+
+data class ChatMessageUi(
+    val id: Long,
+    val role: String,
+    val content: String,
+    val thinking: String? = null
+)
+
+enum class ChatConnection {
+    IDLE,
+    STREAMING,
+    ERROR
+}
+
+data class ChatUiState(
+    val messages: List<ChatMessageUi> = emptyList(),
+    val streaming: ChatMessageUi? = null,
+    val toolStatus: String? = null,
+    val connection: ChatConnection = ChatConnection.IDLE,
+    val error: String? = null,
+    val input: String = ""
+)

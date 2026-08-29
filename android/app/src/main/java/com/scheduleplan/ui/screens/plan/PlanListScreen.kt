@@ -335,6 +335,10 @@ fun PlanCard(
                         textDecoration = if (completed) TextDecoration.LineThrough else null,
                         modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (plan.source == "ai") {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        SourceBadge()
+                    }
                     Spacer(modifier = Modifier.width(6.dp))
                     PriorityBadge(plan.priority)
                 }
@@ -394,6 +398,19 @@ fun PlanCard(
             }
         }
     }
+}
+
+@Composable
+private fun SourceBadge() {
+    Text(
+        text = "AI",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.tertiary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
 }
 
 /** 完成确认按钮：未完成空心圆，完成态实心主色 + 白色勾。 */

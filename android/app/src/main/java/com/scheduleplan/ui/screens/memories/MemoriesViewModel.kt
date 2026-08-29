@@ -1,0 +1,89 @@
+package com.scheduleplan.ui.screens.memories
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.scheduleplan.data.remote.dto.MemoryItemDto
+import com.scheduleplan.data.repository.AiFeaturesRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class MemoriesUiState(
+    val memories: List<MemoryItemDto> = emptyList(),
+    val memoryInput: String = "",
+    val persona: String = "",
+    val personaDirty: Boolean = false,
+    val error: String? = null
+)
+
+@HiltViewModel
+class MemoriesViewModel @Inject constructor(
+    private val repository: AiFeaturesRepository
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(MemoriesUiState())
+    val uiState: StateFlow<MemoriesUiState> = _uiState.asStateFlow()
+
+    init {
+        load()
+    }
+
+    fun load() {
+        viewModelScope.launch {
+            runCatching {
+                val memories = repository.getMemories()
+                val persona = repository.getPersona()
+                memories to persona
+            }.onSuccess { (memories, persona) ->
+                _uiState.update {
+                    it.copy(memories = memories, persona = persona, personaDirty = false)
+                }
+            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+
+    fun onMemoryInputChange(text: String) {
+        _uiState.update { it.copy(memoryInput = text) }
+    }
+
+    fun addMemory() {
+        val text = _uiState.value.memoryInput.trim()
+        if (text.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                repository.createMemory(text, 4)
+                repository.getMemories()
+            }.onSuccess { list ->
+                _uiState.update { it.copy(memories = list, memoryInput = "") }
+            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+
+    fun deleteMemory(id: Long) {
+        viewModelScope.launch {
+            runCatching {
+                repository.deleteMemory(id)
+                repository.getMemories()
+            }.onSuccess { list ->
+                _uiState.update { it.copy(memories = list) }
+            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+
+    fun onPersonaChange(text: String) {
+        _uiState.update { it.copy(persona = text, personaDirty = true) }
+    }
+
+    fun savePersona() {
+        val content = _uiState.value.persona
+        viewModelScope.launch {
+            runCatching { repository.updatePersona(content) }
+                .onSuccess { _uiState.update { it.copy(personaDirty = false) } }
+                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+}

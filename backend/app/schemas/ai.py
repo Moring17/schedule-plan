@@ -1,0 +1,61 @@
+"""AI 伴侣接口 Schema。"""
+
+from datetime import date
+
+from pydantic import BaseModel, Field
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    session_id: str = "home"
+
+
+class MemoryCreate(BaseModel):
+    content: str = Field(min_length=1, max_length=4000)
+    type: str = "event"
+    importance: int = Field(default=3, ge=1, le=5)
+    tags: str | None = None
+    ref_date: date | None = None
+
+
+class PersonaUpdate(BaseModel):
+    content: str = Field(min_length=1)
+
+
+class PushTokenCreate(BaseModel):
+    channel: str = Field(pattern="^(ntfy|mipush|fcm)$")
+    token: str = Field(min_length=1)
+    device: str | None = None
+
+
+class ProviderUpdate(BaseModel):
+    provider: str = Field(pattern="^(deepseek|gpt)$")
+
+
+class WhisperCreate(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    who: str = Field(default="her", pattern="^(her|ai)$")
+
+
+class CalEventCreate(BaseModel):
+    date: date
+    text: str = Field(min_length=1, max_length=200)
+    time: str | None = None
+    yearly: bool = False
+    special: bool = False
+
+
+class MoodUpdate(BaseModel):
+    date: date
+    mood: str = Field(pattern="^(开心|平静|累|烦|难受)$")
+    note: str | None = None
+
+
+class HerDiaryCreate(BaseModel):
+    text: str = Field(min_length=1, max_length=5000)
+
+
+class QuoteCreate(BaseModel):
+    quote: str = Field(min_length=1, max_length=2000)
+    note: str | None = None
+    ref_date: date | None = None

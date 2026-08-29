@@ -43,6 +43,7 @@ class PlanOut(PlanBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    source: str = "user"
     created_at: datetime
     updated_at: datetime
     tags: list[TagOut] = []

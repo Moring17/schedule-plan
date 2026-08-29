@@ -54,6 +54,14 @@ MYSQL_DATABASE=schedule_plan
 服务地址：`http://0.0.0.0:8000`  
 API 文档：`http://127.0.0.1:8000/docs`
 
+脚本自带崩溃自重启循环。为让后端在**电脑睡眠/重启后自动恢复**（app 端 AI 依赖常驻服务），建议注册看门狗计划任务（无需管理员）：
+
+```powershell
+schtasks /Create /TN "SchedulePlan-Backend-Watchdog" /SC MINUTE /MO 5 /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File E:\codex-resposity\schduel-plan\backend\scripts\watchdog_backend.ps1" /F
+```
+
+看门狗每 5 分钟检查 `8000` 端口与 `/health`，后端不在则自动拉起。
+
 ## 常用命令
 
 ```powershell

@@ -1,0 +1,213 @@
+"""上下文组装：把 persona、规矩、记忆、计划、悄悄话、日历、日记、健康、历史拼成系统提示。"""
+
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.memory import memory_block
+from app.config import get_settings
+from app.models.ai import (
+    AiMessage,
+    AiSetting,
+    CalEvent,
+    CalMood,
+    ConversationSummary,
+    StoryEntry,
+    Whisper,
+)
+from app.models.daily_record import DailyRecord
+from app.models.plan import Plan
+
+_PERSONA_PATH = Path(__file__).parent / "persona.md"
+_RULES_PATH = Path(__file__).parent / "rules.md"
+
+
+def load_persona_base() -> str:
+    return _read_file(_PERSONA_PATH)
+
+
+def load_rules() -> str:
+    return _read_file(_RULES_PATH)
+
+
+def _read_file(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+async def _plans_block(db: AsyncSession, today: date) -> str:
+    start = datetime.combine(today, time.min)
+    end = datetime.combine(today + timedelta(days=2), time.min) - timedelta(seconds=1)
+    rows = (
+        await db.execute(
+            select(Plan)
+            .where(Plan.deleted_at.is_(None), Plan.start_time >= start, Plan.start_time <= end)
+            .order_by(Plan.start_time.asc())
+        )
+    ).scalars().all()
+    if not rows:
+        return ""
+    lines = ["【计划】今天与明天："]
+    for p in rows:
+        when = p.start_time.strftime("%m-%d %H:%M") if p.start_time else "未定时间"
+        src = "（AI 创建）" if p.source == "ai" else ""
+        lines.append(f"- {when} {p.title} [{p.status}]{src}")
+    return "\n".join(lines)
+
+
+async def _whispers_block(db: AsyncSession, limit: int = 5) -> str:
+    rows = (
+        await db.execute(select(Whisper).order_by(Whisper.created_at.desc()).limit(limit))
+    ).scalars().all()
+    if not rows:
+        return ""
+    lines = ["【悄悄话】（用户写在这个抽屉里的，你能看见，但不说破）"]
+    for w in reversed(rows):
+        who = "她" if w.who == "her" else "我"
+        at = w.created_at.strftime("%m-%d %H:%M")
+        lines.append(f"- {at} {who}：{w.text[:200]}")
+    return "\n".join(lines)
+
+
+async def _calendar_block(db: AsyncSession, today: date) -> str:
+    start = today - timedelta(days=2)
+    events = (
+        await db.execute(
+            select(CalEvent)
+            .where(CalEvent.date >= start, CalEvent.date <= today)
+            .order_by(CalEvent.date.asc())
+        )
+    ).scalars().all()
+    moods = (
+        await db.execute(
+            select(CalMood).where(CalMood.date >= start, CalMood.date <= today)
+        )
+    ).scalars().all()
+    parts: list[str] = []
+    if events:
+        parts.append("【日历】" + "；".join(f"{e.date.isoformat()} {e.text}" for e in events))
+    if moods:
+        parts.append(
+            "【心情】"
+            + "；".join(f"{m.date.isoformat()} {m.mood}" for m in moods)
+        )
+    return "\n".join(parts)
+
+
+async def _diary_block(db: AsyncSession, today: date) -> str:
+    start = today - timedelta(days=2)
+    rows = (
+        await db.execute(
+            select(StoryEntry).where(StoryEntry.date >= start).order_by(StoryEntry.date.desc())
+        )
+    ).scalars().all()
+    if not rows:
+        return ""
+    parts = ["【最近日记】"]
+    for s in rows[:2]:
+        parts.append(f"- {s.date.isoformat()}：{s.content[:300]}")
+    return "\n".join(parts)
+
+
+async def _health_block(db: AsyncSession, today: date) -> str:
+    row = (
+        await db.execute(
+            select(DailyRecord).where(DailyRecord.date == today).order_by(DailyRecord.id.desc())
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return ""
+    return (
+        "【身体】"
+        f"步数 {row.steps or '-'}；静息/心率均值 {row.heart_rate_avg or '-'}；"
+        f"睡眠 {row.sleep_hours or '-'} 小时（同步数字，不是实时）"
+    )
+
+
+async def _history_messages(db: AsyncSession, session_id: str, limit: int = 20) -> list[dict]:
+    rows = (
+        await db.execute(
+            select(AiMessage)
+            .where(AiMessage.session_id == session_id)
+            .order_by(AiMessage.id.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    messages = []
+    for m in reversed(rows):
+        if m.role in {"user", "assistant"}:
+            messages.append({"role": m.role, "content": m.content or ""})
+    return messages
+
+
+async def _summary_block(db: AsyncSession, session_id: str) -> str:
+    row = (
+        await db.execute(
+            select(ConversationSummary)
+            .where(ConversationSummary.session_id == session_id)
+            .order_by(ConversationSummary.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        return ""
+    return f"【过往摘要】{row.summary[:800]}"
+
+
+async def _heartbeat_block(db: AsyncSession) -> str:
+    """心跳状态：今晚是否已醒、第几次（规则注入用）。"""
+    night = ""
+    count = 0
+    for key in ("heartbeat_night", "heartbeat_count", "heartbeat_on"):
+        row = (
+            await db.execute(select(AiSetting).where(AiSetting.key == key))
+        ).scalar_one_or_none()
+        value = "" if row is None else row.value
+        if key == "heartbeat_night":
+            night = value
+        elif key == "heartbeat_count":
+            try:
+                count = int(value or "0")
+            except ValueError:
+                count = 0
+        elif key == "heartbeat_on" and value == "0":
+            return ""
+    # 夜晚归属日与心跳一致：23:30 之后属当天，凌晨属前一天
+    current_night = (datetime.now() - timedelta(hours=23, minutes=30)).date().isoformat()
+    if night == current_night and count > 0:
+        return f"【心跳】今晚已醒来 {count} 次，额度 2 次；她可能已睡，说话轻一点。"
+    return ""
+
+
+async def build_system_prompt(db: AsyncSession, session_id: str) -> str:
+    """组装系统提示：persona + 规矩 + 记忆 + 生活数据 + 摘要。"""
+    today = date.today()
+    blocks = [
+        load_persona_base(),
+        load_rules(),
+        await memory_block(db, limit=8),
+        await _plans_block(db, today),
+        await _whispers_block(db),
+        await _calendar_block(db, today),
+        await _diary_block(db, today),
+        await _health_block(db, today),
+        await _summary_block(db, session_id),
+        await _heartbeat_block(db),
+    ]
+    prompt = "\n\n".join(b for b in blocks if b)
+
+    budget_chars = get_settings().AI_CONTEXT_TOKEN_BUDGET * 2
+    if len(prompt) <= budget_chars:
+        return prompt
+    # 超预算时按优先级裁掉可选块
+    ordered = ["【最近日记】", "【日历】", "【心情】", "【身体】"]
+    for marker in ordered:
+        idx = prompt.find(marker)
+        if idx >= 0 and len(prompt) > budget_chars:
+            # 只保留 marker 之前的部分（含 persona/规矩/记忆/计划/悄悄话）
+            prompt = prompt[:idx].rstrip()
+    return prompt[:budget_chars]

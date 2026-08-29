@@ -38,6 +38,7 @@ class WhispersViewModel @Inject constructor(
     fun load() {
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null) }
+            runCatching { repository.flushOfflineWrites() }
             runCatching { repository.getWhispers() }
                 .onSuccess { list -> _uiState.update { it.copy(whispers = list, loading = false) } }
             runCatching { repository.refreshWhispers() }
@@ -53,6 +54,17 @@ class WhispersViewModel @Inject constructor(
                         }
                     }
                 }
+            mergePending()
+        }
+    }
+
+    /** 服务端列表 + 未补传草稿（负数临时 id），草稿在网络恢复补传后自然消失。 */
+    private suspend fun mergePending() {
+        val pending = runCatching { repository.pendingWhispers() }.getOrDefault(emptyList())
+        if (pending.isEmpty()) return
+        _uiState.update { st ->
+            val withoutPending = st.whispers.filterNot { it.id < 0 }
+            st.copy(whispers = withoutPending + pending)
         }
     }
 
@@ -65,7 +77,13 @@ class WhispersViewModel @Inject constructor(
                 if (list != null) {
                     st.copy(whispers = list, input = "", error = null)
                 } else {
-                    st.copy(error = "没发出去——网络不通，稍后再试")
+                    // 断网：已入离线队列，乐观展示一条（负 id），联网后自动补传
+                    st.copy(
+                        whispers = st.whispers.filterNot { it.id < 0 } +
+                            runCatching { repository.pendingWhispers() }.getOrDefault(emptyList()),
+                        input = "",
+                        error = null
+                    )
                 }
             }
         }
@@ -73,6 +91,12 @@ class WhispersViewModel @Inject constructor(
 
     fun delete(id: Long) {
         viewModelScope.launch {
+            if (id < 0) {
+                // 还没补传的草稿：直接从队列移除
+                runCatching { repository.removePendingWrite("whisper", id) }
+                _uiState.update { st -> st.copy(whispers = st.whispers.filterNot { it.id == id }) }
+                return@launch
+            }
             val list = repository.deleteWhisper(id)
             _uiState.update { st ->
                 if (list != null) {

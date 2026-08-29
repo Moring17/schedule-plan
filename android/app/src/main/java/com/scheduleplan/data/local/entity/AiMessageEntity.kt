@@ -22,5 +22,9 @@ data class AiMessageEntity(
     val thinking: String? = null,
 
     @ColumnInfo(name = "created_at")
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+
+    /** 离线直连产生的消息还没进服务端历史；联网补录成功后置 true。 */
+    @ColumnInfo(name = "uploaded", defaultValue = "1")
+    val uploaded: Boolean = true
 )

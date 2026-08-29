@@ -22,6 +22,12 @@ interface AiMessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: AiMessageEntity): Long
 
+    @Query("SELECT * FROM ai_messages WHERE session_id = :sessionId AND uploaded = 0 ORDER BY id ASC")
+    suspend fun getUnuploaded(sessionId: String): List<AiMessageEntity>
+
+    @Query("UPDATE ai_messages SET uploaded = 1 WHERE session_id = :sessionId AND uploaded = 0")
+    suspend fun markAllUploaded(sessionId: String)
+
     @Query("DELETE FROM ai_messages WHERE session_id = :sessionId")
     suspend fun clearSession(sessionId: String)
 

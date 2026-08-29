@@ -27,11 +27,17 @@ class AiChatRepository @Inject constructor(
     fun observeMessages(sessionId: String = SESSION_ID): Flow<List<AiMessageEntity>> =
         aiMessageDao.observeMessages(sessionId)
 
-    /** 网络优先：拉服务端历史替换本地缓存；离线时回退本地缓存。 */
+    /** 网络优先：拉服务端历史替换本地缓存；离线时回退本地缓存。
+     *  未补录的离线直连消息不会被服务端历史冲掉：先尝试补录，失败则保留在列表尾部。 */
     suspend fun loadRecent(sessionId: String = SESSION_ID, limit: Int = 50): List<AiMessageEntity> {
+        val unuploaded = aiMessageDao.getUnuploaded(sessionId)
         return try {
+            if (unuploaded.isNotEmpty()) {
+                tryImportHistory(sessionId, unuploaded)
+            }
             val resp = aiApiService.getHistory(sessionId, limit)
             val items = resp.body()?.data.orEmpty()
+            val stillUnuploaded = aiMessageDao.getUnuploaded(sessionId)
             aiMessageDao.clearSession(sessionId)
             items.forEach { item ->
                 aiMessageDao.insert(
@@ -44,24 +50,65 @@ class AiChatRepository @Inject constructor(
                     )
                 )
             }
+            stillUnuploaded.forEach { aiMessageDao.insert(it) }
             aiMessageDao.getRecent(sessionId, limit).reversed()
         } catch (e: Exception) {
             aiMessageDao.getRecent(sessionId, limit).reversed()
         }
     }
 
+    /** 后端可达时调用：把未上传的离线直连消息整段补录（服务端按内容去重）。 */
+    suspend fun flushChatHistory(sessionId: String = SESSION_ID): Boolean {
+        val unuploaded = aiMessageDao.getUnuploaded(sessionId)
+        if (unuploaded.isEmpty()) return true
+        val ok = tryImportHistory(sessionId, unuploaded)
+        if (ok) {
+            // 补录成功后拉一次服务端历史替换本地（此时服务端已含这些消息）
+            loadRecent(sessionId, 50)
+        }
+        return ok
+    }
+
+    private suspend fun tryImportHistory(
+        sessionId: String,
+        unuploaded: List<AiMessageEntity>
+    ): Boolean = try {
+        val body = mapOf(
+            "session_id" to sessionId,
+            "messages" to unuploaded.map {
+                mapOf(
+                    "role" to it.role,
+                    "content" to it.content,
+                    "thinking" to it.thinking,
+                    "created_at" to java.time.Instant.ofEpochMilli(it.createdAt).toString()
+                )
+            }
+        )
+        val resp = aiApiService.importHistory(body)
+        if (resp.isSuccessful) {
+            aiMessageDao.markAllUploaded(sessionId)
+            true
+        } else {
+            false
+        }
+    } catch (e: Exception) {
+        false
+    }
+
     suspend fun insertMessage(
         sessionId: String = SESSION_ID,
         role: String,
         content: String,
-        thinking: String? = null
+        thinking: String? = null,
+        uploaded: Boolean = true
     ) {
         aiMessageDao.insert(
             AiMessageEntity(
                 sessionId = sessionId,
                 role = role,
                 content = content,
-                thinking = thinking
+                thinking = thinking,
+                uploaded = uploaded
             )
         )
         aiMessageDao.trim()

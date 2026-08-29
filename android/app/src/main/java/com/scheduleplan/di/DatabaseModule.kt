@@ -38,7 +38,8 @@ object DatabaseModule {
                 MIGRATION_5_6,
                 MIGRATION_6_7,
                 MIGRATION_7_8,
-                MIGRATION_8_9
+                MIGRATION_8_9,
+                MIGRATION_9_10
             )
             .build()
 
@@ -47,6 +48,10 @@ object DatabaseModule {
 
     @Provides
     fun provideAiMessageDao(database: AppDatabase): AiMessageDao = database.aiMessageDao()
+
+    @Provides
+    fun provideAiPendingWriteDao(database: AppDatabase): com.scheduleplan.data.local.dao.AiPendingWriteDao =
+        database.aiPendingWriteDao()
 
     @Provides
     fun providePlanDao(database: AppDatabase): PlanDao = database.planDao()
@@ -131,6 +136,21 @@ object DatabaseModule {
                     "`key` TEXT NOT NULL, `json` TEXT NOT NULL, " +
                     "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`key`))"
             )
+        }
+    }
+
+    private val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `ai_messages` ADD COLUMN `uploaded` INTEGER NOT NULL DEFAULT 1"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `ai_pending_writes` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`kind` TEXT NOT NULL, `payload` TEXT NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_pending_writes_kind` ON `ai_pending_writes` (`kind`)")
         }
     }
 }

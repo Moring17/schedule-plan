@@ -69,12 +69,13 @@ class ChatViewModel @Inject constructor(
     /** 后端存活探测（心跳状态接口含 DB 查询）。 */
     suspend fun backendHealthy(): Boolean = aiFeaturesRepository.isBackendHealthy()
 
-    /** 后端恢复后：清错误、回到在线、重拉历史（流式中不打断）。 */
+    /** 后端恢复后：清错误、回到在线、重拉历史（流式中不打断）；顺手补录离线直连消息。 */
     fun recoverConnection() {
         val state = _uiState.value
         if (state.connection == ChatConnection.STREAMING) return
         if (state.connection == ChatConnection.IDLE && state.error == null && !state.direct) return
         _uiState.update { it.copy(connection = ChatConnection.IDLE, direct = false, error = null) }
+        viewModelScope.launch { repository.flushChatHistory() }
         loadHistory()
     }
 
@@ -147,7 +148,7 @@ class ChatViewModel @Inject constructor(
                 }
             }
         }
-        finishStreaming(content, thinking)
+        finishStreaming(content, thinking, uploaded = true)
     }
 
     private suspend fun sendViaDirect(text: String) {
@@ -167,7 +168,7 @@ class ChatViewModel @Inject constructor(
         val thinking = StringBuilder()
         // 先取历史快照再落本地，刚发的这条只经 message 参数发给模型一次
         val history = repository.recentTurns()
-        repository.insertMessage(role = "user", content = text)
+        repository.insertMessage(role = "user", content = text, uploaded = false)
         repository.sendDirect(
             settings = directSettings,
             systemPrompt = systemPrompt,
@@ -197,16 +198,17 @@ class ChatViewModel @Inject constructor(
                 else -> Unit
             }
         }
-        finishStreaming(content, thinking)
+        finishStreaming(content, thinking, uploaded = false)
     }
 
-    private suspend fun finishStreaming(content: StringBuilder, thinking: StringBuilder) {
+    private suspend fun finishStreaming(content: StringBuilder, thinking: StringBuilder, uploaded: Boolean) {
         val finalContent = content.toString()
         if (finalContent.isNotBlank()) {
             repository.insertMessage(
                 role = "assistant",
                 content = finalContent,
-                thinking = thinking.toString().ifBlank { null }
+                thinking = thinking.toString().ifBlank { null },
+                uploaded = uploaded
             )
         }
         _uiState.update {

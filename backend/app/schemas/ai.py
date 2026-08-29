@@ -10,6 +10,20 @@ class ChatRequest(BaseModel):
     session_id: str = "home"
 
 
+class HistoryImportItem(BaseModel):
+    """离线直连产生的消息补录（保持发送顺序）。"""
+
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(min_length=1, max_length=8000)
+    thinking: str | None = Field(default=None, max_length=20000)
+    created_at: str | None = None  # ISO 时间；缺省用服务端当前时间
+
+
+class HistoryImportRequest(BaseModel):
+    session_id: str = "home"
+    messages: list[HistoryImportItem] = Field(min_length=1, max_length=100)
+
+
 class MemoryCreate(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
     type: str = "event"

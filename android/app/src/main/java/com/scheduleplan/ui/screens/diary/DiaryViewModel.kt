@@ -51,6 +51,7 @@ class DiaryViewModel @Inject constructor(
 
     fun loadAll() {
         viewModelScope.launch {
+            runCatching { repository.flushOfflineWrites() }
             // 缓存优先：本地有就先显示，再后台刷新
             runCatching {
                 DiaryAllData(
@@ -87,7 +88,10 @@ class DiaryViewModel @Inject constructor(
         }
         viewModelScope.launch {
             runCatching { repository.refreshHerDiary() }
-                .onSuccess { list -> _uiState.update { it.copy(hers = list, initialized = true) } }
+                .onSuccess { list ->
+                    val pending = runCatching { repository.pendingHerDiary() }.getOrDefault(emptyList())
+                    _uiState.update { it.copy(hers = list + pending, initialized = true) }
+                }
                 .onFailure { e ->
                     _uiState.update { st ->
                         if (st.hers.isEmpty()) st.copy(initialized = true, error = e.message) else st
@@ -105,7 +109,10 @@ class DiaryViewModel @Inject constructor(
         }
         viewModelScope.launch {
             runCatching { repository.refreshQuotes() }
-                .onSuccess { list -> _uiState.update { it.copy(quotes = list, initialized = true) } }
+                .onSuccess { list ->
+                    val pending = runCatching { repository.pendingQuotes() }.getOrDefault(emptyList())
+                    _uiState.update { it.copy(quotes = list + pending, initialized = true) }
+                }
                 .onFailure { e ->
                     _uiState.update { st ->
                         if (st.quotes.isEmpty()) st.copy(initialized = true, error = e.message) else st
@@ -140,7 +147,14 @@ class DiaryViewModel @Inject constructor(
                 if (list != null) {
                     st.copy(hers = list, inputHers = "", busy = false, error = null)
                 } else {
-                    st.copy(busy = false, error = "没记上——网络不通，稍后再试")
+                    // 断网：已入离线队列，乐观展示一条（负 id），联网后自动补传
+                    st.copy(
+                        hers = st.hers.filterNot { it.id < 0 } +
+                            runCatching { repository.pendingHerDiary() }.getOrDefault(emptyList()),
+                        inputHers = "",
+                        busy = false,
+                        error = null
+                    )
                 }
             }
         }
@@ -156,7 +170,13 @@ class DiaryViewModel @Inject constructor(
                 if (list != null) {
                     st.copy(quotes = list, inputQuote = "", busy = false, error = null)
                 } else {
-                    st.copy(busy = false, error = "没摘上——网络不通，稍后再试")
+                    st.copy(
+                        quotes = st.quotes.filterNot { it.id < 0 } +
+                            runCatching { repository.pendingQuotes() }.getOrDefault(emptyList()),
+                        inputQuote = "",
+                        busy = false,
+                        error = null
+                    )
                 }
             }
         }
@@ -165,6 +185,11 @@ class DiaryViewModel @Inject constructor(
     fun deleteHerDiary(id: Long) {
         if (_uiState.value.busy) return
         viewModelScope.launch {
+            if (id < 0) {
+                runCatching { repository.removePendingWrite("hers", id) }
+                _uiState.update { st -> st.copy(hers = st.hers.filterNot { it.id == id }) }
+                return@launch
+            }
             _uiState.update { it.copy(busy = true) }
             val list = repository.deleteHerDiary(id)
             _uiState.update { st ->
@@ -195,6 +220,11 @@ class DiaryViewModel @Inject constructor(
     fun deleteQuote(id: Long) {
         if (_uiState.value.busy) return
         viewModelScope.launch {
+            if (id < 0) {
+                runCatching { repository.removePendingWrite("quote", id) }
+                _uiState.update { st -> st.copy(quotes = st.quotes.filterNot { it.id == id }) }
+                return@launch
+            }
             _uiState.update { it.copy(busy = true) }
             val list = repository.deleteQuote(id)
             _uiState.update { st ->

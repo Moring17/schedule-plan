@@ -24,7 +24,8 @@ import javax.inject.Singleton
 @Singleton
 class AiFeaturesRepository @Inject constructor(
     private val api: AiApiService,
-    private val aiCacheDao: AiCacheDao
+    private val aiCacheDao: AiCacheDao,
+    private val offlineQueue: com.scheduleplan.data.ai.AiOfflineQueue
 ) {
 
     private val gson = Gson()
@@ -110,11 +111,12 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<WhisperItem>>() {}.type
     ) { unwrap(api.getWhispers()).orEmpty() }
 
-    /** 发一条悄悄话；成功后刷新缓存并返回最新列表，网络失败返回 null。 */
+    /** 发一条悄悄话；成功后刷新缓存并返回最新列表，失败入离线队列返回 null。 */
     suspend fun postWhisper(who: String, text: String): List<WhisperItem>? = try {
         unwrap(api.postWhisper(mapOf("who" to who, "text" to text)))
         refreshWhispersIfPossible()
     } catch (e: Exception) {
+        offlineQueue.enqueue(com.scheduleplan.data.ai.PendingKinds.WHISPER, """{"text":${gson.toJson(text)}}""")
         null
     }
 
@@ -124,6 +126,33 @@ class AiFeaturesRepository @Inject constructor(
     } catch (e: Exception) {
         null
     }
+
+    // --- 离线写队列访问器（渲染乐观条目 / 删除待传草稿 / 补传） ---
+
+    suspend fun pendingWhispers(): List<WhisperItem> =
+        offlineQueue.items(com.scheduleplan.data.ai.PendingKinds.WHISPER).map { row ->
+            val text = gson.fromJson(row.payload, Map::class.java)["text"]?.toString() ?: ""
+            WhisperItem(id = -row.id, who = "her", text = text)
+        }
+
+    suspend fun pendingHerDiary(): List<HerDiaryItem> =
+        offlineQueue.items(com.scheduleplan.data.ai.PendingKinds.HERS).map { row ->
+            val text = gson.fromJson(row.payload, Map::class.java)["text"]?.toString() ?: ""
+            HerDiaryItem(id = -row.id, text = text)
+        }
+
+    suspend fun pendingQuotes(): List<QuoteItem> =
+        offlineQueue.items(com.scheduleplan.data.ai.PendingKinds.QUOTE).map { row ->
+            val quote = gson.fromJson(row.payload, Map::class.java)["quote"]?.toString() ?: ""
+            QuoteItem(id = -row.id, quote = quote)
+        }
+
+    /** 删除一条还没补传的离线草稿（tempId 为负数，取绝对值即队列行 id）。 */
+    suspend fun removePendingWrite(kind: String, tempId: Long) =
+        offlineQueue.removeById(-tempId)
+
+    /** 联网补传所有离线草稿；全清返回 true。 */
+    suspend fun flushOfflineWrites(): Boolean = offlineQueue.flush()
 
     private suspend fun refreshWhispersIfPossible(): List<WhisperItem>? =
         try {
@@ -206,11 +235,12 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<QuoteItem>>() {}.type
     ) { unwrap(api.getDiaryQuotes()).orEmpty() }
 
-    /** 记一条到你的本子；成功后刷新缓存并返回最新列表，网络失败返回 null。 */
+    /** 记一条到你的本子；成功后刷新缓存并返回最新列表，失败入离线队列返回 null。 */
     suspend fun postHerDiary(text: String): List<HerDiaryItem>? = try {
         unwrap(api.postHerDiary(mapOf("text" to text)))
         refreshHerDiaryIfPossible()
     } catch (e: Exception) {
+        offlineQueue.enqueue(com.scheduleplan.data.ai.PendingKinds.HERS, """{"text":${gson.toJson(text)}}""")
         null
     }
 
@@ -232,6 +262,7 @@ class AiFeaturesRepository @Inject constructor(
         unwrap(api.postQuote(mapOf("quote" to quote, "note" to (note ?: ""))))
         refreshQuotesIfPossible()
     } catch (e: Exception) {
+        offlineQueue.enqueue(com.scheduleplan.data.ai.PendingKinds.QUOTE, """{"quote":${gson.toJson(quote)}}""")
         null
     }
 

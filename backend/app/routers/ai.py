@@ -39,6 +39,7 @@ from app.schemas.ai import (
     CalEventCreate,
     ChatRequest,
     HerDiaryCreate,
+    HistoryImportRequest,
     MemoryCreate,
     MoodUpdate,
     PersonaUpdate,
@@ -104,6 +105,50 @@ async def history(
         ],
         message="获取会话历史成功",
     )
+
+
+@router.post("/history/import")
+async def import_history(
+    payload: HistoryImportRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """离线直连消息补录：按提交顺序追加进会话历史（不触发 AI 回复）。
+
+    幂等：同 session 下与最后一条消息 content+role 完全相同的连续片段只补差异部分，
+    便于 App 端在网络恢复后整段重传。
+    """
+    existing = (
+        await db.execute(
+            select(AiMessage)
+            .where(AiMessage.session_id == payload.session_id)
+            .order_by(AiMessage.id.desc())
+            .limit(len(payload.messages))
+        )
+    ).scalars().all()
+    existing_keys = {(m.role, m.content) for m in existing}
+
+    imported = 0
+    for item in payload.messages:
+        if (item.role, item.content) in existing_keys:
+            continue
+        created = None
+        if item.created_at:
+            try:
+                created = datetime.fromisoformat(item.created_at)
+            except ValueError:
+                created = None
+        db.add(
+            AiMessage(
+                session_id=payload.session_id,
+                role=item.role,
+                content=item.content,
+                thinking=item.thinking,
+                created_at=created or datetime.now(),
+            )
+        )
+        imported += 1
+    await db.commit()
+    return success(data={"imported": imported, "received": len(payload.messages)}, message="历史补录完成")
 
 
 @router.get("/memories")

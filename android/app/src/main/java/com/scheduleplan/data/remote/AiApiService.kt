@@ -32,6 +32,10 @@ interface AiApiService {
         @Query("limit") limit: Int = 50
     ): Response<ApiResponse<List<AiHistoryItem>>>
 
+    /** 离线直连消息补录（服务端按内容去重，重传安全）。 */
+    @POST("ai/history/import")
+    suspend fun importHistory(@Body body: Map<String, Any>): Response<ApiResponse<Map<String, Int>>>
+
     // --- 悄悄话 ---
 
     @GET("ai/whispers")

@@ -187,6 +187,26 @@ def test_diary_night_delete(client: TestClient) -> None:
     assert all(n["id"] != note_id for n in r.json()["data"])
 
 
+def test_history_import_dedup(client: TestClient) -> None:
+    """离线直连补录：首次全收，重传去重。"""
+    payload = {
+        "session_id": "test-import",
+        "messages": [
+            {"role": "user", "content": "离线测试消息一", "created_at": "2026-08-29T14:00:00"},
+            {"role": "assistant", "content": "离线测试回复一"},
+        ],
+    }
+    r = client.post("/api/v1/ai/history/import", json=payload)
+    assert r.status_code == 200
+    assert r.json()["data"] == {"imported": 2, "received": 2}
+    r = client.post("/api/v1/ai/history/import", json=payload)
+    assert r.status_code == 200
+    assert r.json()["data"]["imported"] == 0
+    r = client.get("/api/v1/ai/history", params={"session_id": "test-import"})
+    contents = [m["content"] for m in r.json()["data"]]
+    assert contents == ["离线测试消息一", "离线测试回复一"]
+
+
 def test_heartbeat_status_and_switch(client: TestClient) -> None:
     r = client.get("/api/v1/ai/heartbeat")
     assert r.status_code == 200

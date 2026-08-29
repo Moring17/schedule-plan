@@ -59,3 +59,13 @@ class QuoteCreate(BaseModel):
     quote: str = Field(min_length=1, max_length=2000)
     note: str | None = None
     ref_date: date | None = None
+
+
+class UserProfileUpdate(BaseModel):
+    """用户个性化编辑：字段均可选，缺省不覆盖。"""
+
+    nickname: str | None = Field(default=None, max_length=100)
+    relationship: str | None = Field(default=None, max_length=500)
+    preferences: str | None = Field(default=None, max_length=4000)
+    habits: str | None = Field(default=None, max_length=4000)
+    notes: str | None = Field(default=None, max_length=4000)

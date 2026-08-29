@@ -13,6 +13,7 @@ import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.NightNoteItem
 import com.scheduleplan.data.remote.dto.PersonaData
 import com.scheduleplan.data.remote.dto.QuoteItem
+import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.remote.dto.WhisperItem
 import retrofit2.Response
 import retrofit2.http.Body
@@ -106,6 +107,14 @@ interface AiApiService {
 
     @PUT("ai/persona")
     suspend fun updatePersona(@Body body: Map<String, String>): Response<ApiResponse<Unit>>
+
+    // --- 用户个性化 ---
+
+    @GET("ai/user-profile")
+    suspend fun getUserProfile(): Response<ApiResponse<UserProfileData>>
+
+    @PUT("ai/user-profile")
+    suspend fun updateUserProfile(@Body body: Map<String, String>): Response<ApiResponse<Unit>>
 
     // --- 心跳与通知 ---
 

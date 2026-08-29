@@ -60,6 +60,27 @@ def test_persona_roundtrip(client: TestClient) -> None:
     client.put("/api/v1/ai/persona", json={"content": original})
 
 
+def test_user_profile_roundtrip(client: TestClient) -> None:
+    r = client.get("/api/v1/ai/user-profile")
+    assert r.status_code == 200
+    original = r.json()["data"]
+    r = client.put(
+        "/api/v1/ai/user-profile",
+        json={
+            "nickname": "测试昵称",
+            "relationship": "测试关系",
+            "preferences": "喜欢测试",
+        },
+    )
+    assert r.status_code == 200
+    r = client.get("/api/v1/ai/user-profile")
+    data = r.json()["data"]
+    assert data["nickname"] == "测试昵称"
+    assert data["relationship"] == "测试关系"
+    assert data["preferences"] == "喜欢测试"
+    client.put("/api/v1/ai/user-profile", json=original)
+
+
 def test_push_token_and_provider(client: TestClient) -> None:
     r = client.post(
         "/api/v1/ai/push-token", json={"channel": "ntfy", "token": "smoke-token"}

@@ -14,6 +14,7 @@ from app.models.ai import (
     NightNote,
     PushToken,
     StoryEntry,
+    UserProfile,
     Whisper,
 )
 from app.models.base import TimestampMixin
@@ -44,6 +45,7 @@ __all__ = [
     "StoryEntry",
     "Tag",
     "TimestampMixin",
+    "UserProfile",
     "Whisper",
     "plan_tag_cross",
 ]

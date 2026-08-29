@@ -112,3 +112,11 @@ data class AiNotificationItem(
     @SerializedName("body") val body: String,
     @SerializedName("created_at") val createdAt: String? = null
 )
+
+data class UserProfileData(
+    @SerializedName("nickname") val nickname: String = "",
+    @SerializedName("relationship") val relationship: String = "",
+    @SerializedName("preferences") val preferences: String = "",
+    @SerializedName("habits") val habits: String = "",
+    @SerializedName("notes") val notes: String = ""
+)

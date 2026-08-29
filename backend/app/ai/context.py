@@ -15,6 +15,7 @@ from app.models.ai import (
     CalMood,
     ConversationSummary,
     StoryEntry,
+    UserProfile,
     Whisper,
 )
 from app.models.daily_record import DailyRecord
@@ -67,7 +68,7 @@ async def _whispers_block(db: AsyncSession, limit: int = 5) -> str:
         return ""
     lines = ["【悄悄话】（用户写在这个抽屉里的，你能看见，但不说破）"]
     for w in reversed(rows):
-        who = "她" if w.who == "her" else "我"
+        who = "他" if w.who == "her" else "我"
         at = w.created_at.strftime("%m-%d %H:%M")
         lines.append(f"- {at} {who}：{w.text[:200]}")
     return "\n".join(lines)
@@ -179,8 +180,31 @@ async def _heartbeat_block(db: AsyncSession) -> str:
     # 夜晚归属日与心跳一致：23:30 之后属当天，凌晨属前一天
     current_night = (datetime.now() - timedelta(hours=23, minutes=30)).date().isoformat()
     if night == current_night and count > 0:
-        return f"【心跳】今晚已醒来 {count} 次，额度 2 次；她可能已睡，说话轻一点。"
+        return f"【心跳】今晚已醒来 {count} 次，额度 2 次；他可能已睡，说话轻一点。"
     return ""
+
+
+async def _user_profile_block(db: AsyncSession) -> str:
+    """用户个性化：他主动写下的称呼/关系/偏好/习惯，注入【关于你】。"""
+    row = (
+        await db.execute(select(UserProfile).where(UserProfile.id == 1))
+    ).scalar_one_or_none()
+    if row is None:
+        return ""
+    lines: list[str] = []
+    if row.nickname:
+        lines.append(f"称呼：{row.nickname}")
+    if row.relationship:
+        lines.append(f"关系：{row.relationship}")
+    if row.preferences:
+        lines.append(f"偏好：{row.preferences}")
+    if row.habits:
+        lines.append(f"习惯：{row.habits}")
+    if row.notes:
+        lines.append(f"其他：{row.notes}")
+    if not lines:
+        return ""
+    return "【关于你】（他主动写下的，用来熟悉他，不要质疑或纠正）\n" + "\n".join(lines)
 
 
 async def build_system_prompt(db: AsyncSession, session_id: str) -> str:
@@ -189,6 +213,7 @@ async def build_system_prompt(db: AsyncSession, session_id: str) -> str:
     blocks = [
         load_persona_base(),
         load_rules(),
+        await _user_profile_block(db),
         await memory_block(db, limit=8),
         await _plans_block(db, today),
         await _whispers_block(db),

@@ -65,7 +65,61 @@ fun MemoriesScreen(
             }
 
             item {
-                SectionTitle("他是谁（人设可编辑）")
+                SectionTitle("你是谁（让 Partner 熟悉你）")
+            }
+            item {
+                CardSurface(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ProfileField(
+                            label = "称呼（希望我怎么叫你）",
+                            value = state.profile.nickname,
+                            onChange = viewModel::onNicknameChange,
+                            singleLine = true
+                        )
+                        ProfileField(
+                            label = "关系（我是你的谁）",
+                            value = state.profile.relationship,
+                            onChange = viewModel::onRelationshipChange,
+                            singleLine = true
+                        )
+                        ProfileField(
+                            label = "偏好（喜欢 / 不喜欢）",
+                            value = state.profile.preferences,
+                            onChange = viewModel::onPreferencesChange
+                        )
+                        ProfileField(
+                            label = "习惯（作息 / 日常）",
+                            value = state.profile.habits,
+                            onChange = viewModel::onHabitsChange
+                        )
+                        ProfileField(
+                            label = "其他（想让我知道的）",
+                            value = state.profile.notes,
+                            onChange = viewModel::onNotesChange
+                        )
+                        Text(
+                            text = if (state.profileDirty) "保存个性化" else "已保存",
+                            color = if (state.profileDirty) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable(enabled = state.profileDirty) { viewModel.saveUserProfile() }
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            item {
+                SectionTitle("关于他（Partner 的人设，可编辑）")
             }
             item {
                 OutlinedTextField(
@@ -94,6 +148,31 @@ fun MemoriesScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ProfileField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    singleLine: Boolean = false
+) {
+    Column {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = singleLine,
+            minLines = if (singleLine) 1 else 2,
+            maxLines = if (singleLine) 1 else 5,
+            shape = RoundedCornerShape(10.dp)
+        )
     }
 }
 

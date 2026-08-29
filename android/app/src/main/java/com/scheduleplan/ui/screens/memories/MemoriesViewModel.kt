@@ -3,6 +3,7 @@ package com.scheduleplan.ui.screens.memories
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.scheduleplan.data.remote.dto.MemoryItemDto
+import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.repository.AiFeaturesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +18,8 @@ data class MemoriesUiState(
     val memoryInput: String = "",
     val persona: String = "",
     val personaDirty: Boolean = false,
+    val profile: UserProfileData = UserProfileData(),
+    val profileDirty: Boolean = false,
     val error: String? = null
 )
 
@@ -37,10 +40,17 @@ class MemoriesViewModel @Inject constructor(
             runCatching {
                 val memories = repository.getMemories()
                 val persona = repository.getPersona()
-                memories to persona
-            }.onSuccess { (memories, persona) ->
+                val profile = repository.getUserProfile()
+                Triple(memories, persona, profile)
+            }.onSuccess { (memories, persona, profile) ->
                 _uiState.update {
-                    it.copy(memories = memories, persona = persona, personaDirty = false)
+                    it.copy(
+                        memories = memories,
+                        persona = persona,
+                        personaDirty = false,
+                        profile = profile,
+                        profileDirty = false
+                    )
                 }
             }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }
@@ -83,6 +93,45 @@ class MemoriesViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { repository.updatePersona(content) }
                 .onSuccess { _uiState.update { it.copy(personaDirty = false) } }
+                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+        }
+    }
+
+    fun onNicknameChange(value: String) {
+        _uiState.update {
+            it.copy(profile = it.profile.copy(nickname = value), profileDirty = true)
+        }
+    }
+
+    fun onRelationshipChange(value: String) {
+        _uiState.update {
+            it.copy(profile = it.profile.copy(relationship = value), profileDirty = true)
+        }
+    }
+
+    fun onPreferencesChange(value: String) {
+        _uiState.update {
+            it.copy(profile = it.profile.copy(preferences = value), profileDirty = true)
+        }
+    }
+
+    fun onHabitsChange(value: String) {
+        _uiState.update {
+            it.copy(profile = it.profile.copy(habits = value), profileDirty = true)
+        }
+    }
+
+    fun onNotesChange(value: String) {
+        _uiState.update {
+            it.copy(profile = it.profile.copy(notes = value), profileDirty = true)
+        }
+    }
+
+    fun saveUserProfile() {
+        val profile = _uiState.value.profile
+        viewModelScope.launch {
+            runCatching { repository.updateUserProfile(profile) }
+                .onSuccess { _uiState.update { it.copy(profileDirty = false) } }
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
         }
     }

@@ -32,6 +32,7 @@ from app.models.ai import (
     NightNote,
     PushToken,
     StoryEntry,
+    UserProfile,
     Whisper,
 )
 from app.schemas.ai import (
@@ -44,6 +45,7 @@ from app.schemas.ai import (
     ProviderUpdate,
     PushTokenCreate,
     QuoteCreate,
+    UserProfileUpdate,
     WhisperCreate,
 )
 from app.schemas.common import success
@@ -190,6 +192,38 @@ async def update_persona(
         row.content = payload.content
     await db.commit()
     return success(message="人设已更新")
+
+
+@router.get("/user-profile")
+async def get_user_profile(db: AsyncSession = Depends(get_db)) -> dict:
+    row = (
+        await db.execute(select(UserProfile).where(UserProfile.id == 1))
+    ).scalar_one_or_none()
+    data = {
+        "nickname": row.nickname if row else "",
+        "relationship": row.relationship if row else "",
+        "preferences": row.preferences if row else "",
+        "habits": row.habits if row else "",
+        "notes": row.notes if row else "",
+    }
+    return success(data=data, message="获取用户个性化成功")
+
+
+@router.put("/user-profile")
+async def update_user_profile(
+    payload: UserProfileUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    row = (
+        await db.execute(select(UserProfile).where(UserProfile.id == 1))
+    ).scalar_one_or_none()
+    if row is None:
+        row = UserProfile(id=1)
+        db.add(row)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(row, field, value.strip() if isinstance(value, str) else value)
+    await db.commit()
+    return success(message="用户个性化已更新")
 
 
 @router.get("/notifications")

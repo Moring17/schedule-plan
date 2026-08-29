@@ -10,6 +10,7 @@ import com.scheduleplan.data.remote.dto.HerDiaryItem
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.NightNoteItem
 import com.scheduleplan.data.remote.dto.QuoteItem
+import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.remote.dto.WhisperItem
 import java.io.IOException
 import javax.inject.Inject
@@ -122,4 +123,19 @@ class AiFeaturesRepository @Inject constructor(
 
     suspend fun getNotifications(since: Long = 0): List<AiNotificationItem> =
         unwrap(api.getNotifications(since)).orEmpty()
+
+    suspend fun getUserProfile(): UserProfileData =
+        unwrap(api.getUserProfile()) ?: UserProfileData()
+
+    suspend fun updateUserProfile(profile: UserProfileData) {
+        api.updateUserProfile(
+            mapOf(
+                "nickname" to profile.nickname,
+                "relationship" to profile.relationship,
+                "preferences" to profile.preferences,
+                "habits" to profile.habits,
+                "notes" to profile.notes
+            )
+        )
+    }
 }

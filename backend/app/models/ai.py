@@ -194,3 +194,26 @@ class AiPersona(Base):
         onupdate=func.now(),
         nullable=False,
     )
+
+
+class UserProfile(Base):
+    """用户个性化：她主动写下的称呼、关系、偏好、习惯等，让 AI 熟悉她。
+
+    与 memory_items（AI 沉淀的重点记忆）和 AiPersona（AI 自己的人设）区分：
+    这里的内容由用户直接编辑，每次对话注入上下文【关于她】。
+    """
+
+    __tablename__ = "user_profiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    nickname: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    relationship: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    preferences: Mapped[str | None] = mapped_column(Text, nullable=True)
+    habits: Mapped[str | None] = mapped_column(Text, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )

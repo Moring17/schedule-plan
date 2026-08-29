@@ -40,7 +40,19 @@ class WhispersViewModel @Inject constructor(
             _uiState.update { it.copy(loading = true, error = null) }
             runCatching { repository.getWhispers() }
                 .onSuccess { list -> _uiState.update { it.copy(whispers = list, loading = false) } }
-                .onFailure { e -> _uiState.update { it.copy(loading = false, error = e.message) } }
+            runCatching { repository.refreshWhispers() }
+                .onSuccess { list ->
+                    _uiState.update { it.copy(whispers = list, loading = false, error = null) }
+                }
+                .onFailure { e ->
+                    _uiState.update { st ->
+                        if (st.whispers.isEmpty()) {
+                            st.copy(loading = false, error = e.message)
+                        } else {
+                            st.copy(loading = false)
+                        }
+                    }
+                }
         }
     }
 

@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.scheduleplan.data.local.AppDatabase
+import com.scheduleplan.data.local.dao.AiCacheDao
 import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.PendingSyncDao
@@ -36,9 +37,13 @@ object DatabaseModule {
                 MIGRATION_4_5,
                 MIGRATION_5_6,
                 MIGRATION_6_7,
-                MIGRATION_7_8
+                MIGRATION_7_8,
+                MIGRATION_8_9
             )
             .build()
+
+    @Provides
+    fun provideAiCacheDao(database: AppDatabase): AiCacheDao = database.aiCacheDao()
 
     @Provides
     fun provideAiMessageDao(database: AppDatabase): AiMessageDao = database.aiMessageDao()
@@ -116,6 +121,16 @@ object DatabaseModule {
     private val MIGRATION_7_8 = object : Migration(7, 8) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE plans ADD COLUMN source TEXT NOT NULL DEFAULT 'user'")
+        }
+    }
+
+    private val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `ai_cache` (" +
+                    "`key` TEXT NOT NULL, `json` TEXT NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`key`))"
+            )
         }
     }
 }

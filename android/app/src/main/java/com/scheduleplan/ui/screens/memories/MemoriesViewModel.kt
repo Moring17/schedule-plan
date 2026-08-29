@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class MemoriesUiState(
+    val loading: Boolean = false,
     val memories: List<MemoryItemDto> = emptyList(),
     val memoryInput: String = "",
     val persona: String = "",
@@ -37,6 +38,7 @@ class MemoriesViewModel @Inject constructor(
 
     fun load() {
         viewModelScope.launch {
+            _uiState.update { it.copy(loading = true) }
             runCatching {
                 val memories = repository.getMemories()
                 val persona = repository.getPersona()
@@ -45,6 +47,7 @@ class MemoriesViewModel @Inject constructor(
             }.onSuccess { (memories, persona, profile) ->
                 _uiState.update {
                     it.copy(
+                        loading = false,
                         memories = memories,
                         persona = persona,
                         personaDirty = false,
@@ -52,7 +55,35 @@ class MemoriesViewModel @Inject constructor(
                         profileDirty = false
                     )
                 }
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            }
+            // 后台刷新：在线时更新为最新数据；离线时保留缓存展示
+            runCatching {
+                val memories = repository.refreshMemories()
+                val persona = repository.refreshPersona()
+                val profile = repository.refreshUserProfile()
+                Triple(memories, persona, profile)
+            }.onSuccess { (memories, persona, profile) ->
+                _uiState.update {
+                    it.copy(
+                        loading = false,
+                        memories = memories,
+                        persona = persona,
+                        personaDirty = false,
+                        profile = profile,
+                        profileDirty = false,
+                        error = null
+                    )
+                }
+            }.onFailure { e ->
+                _uiState.update { st ->
+                    val hasCache = st.memories.isNotEmpty() || st.persona.isNotEmpty() ||
+                        st.profile != UserProfileData()
+                    st.copy(
+                        loading = false,
+                        error = if (hasCache) null else e.message
+                    )
+                }
+            }
         }
     }
 

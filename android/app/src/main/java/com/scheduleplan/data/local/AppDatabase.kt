@@ -2,12 +2,14 @@ package com.scheduleplan.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import com.scheduleplan.data.local.dao.AiCacheDao
 import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
 import com.scheduleplan.data.local.dao.TagDao
 import com.scheduleplan.data.local.entity.PlanEntity
+import com.scheduleplan.data.local.entity.AiCacheEntity
 import com.scheduleplan.data.local.entity.AiMessageEntity
 import com.scheduleplan.data.local.entity.PlanTagCrossRef
 import com.scheduleplan.data.local.entity.PendingSyncEntity
@@ -16,6 +18,7 @@ import com.scheduleplan.data.local.entity.TagEntity
 
 @Database(
     entities = [
+        AiCacheEntity::class,
         AiMessageEntity::class,
         PlanEntity::class,
         TagEntity::class,
@@ -23,10 +26,11 @@ import com.scheduleplan.data.local.entity.TagEntity
         SyncMetadataEntity::class,
         PendingSyncEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun aiCacheDao(): AiCacheDao
     abstract fun aiMessageDao(): AiMessageDao
     abstract fun planDao(): PlanDao
     abstract fun tagDao(): TagDao

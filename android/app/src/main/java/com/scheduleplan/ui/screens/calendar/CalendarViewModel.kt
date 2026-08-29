@@ -87,7 +87,25 @@ class CalendarViewModel @Inject constructor(
                         )
                     }
                 }
-                .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            runCatching { repository.refreshCal(ym.year, ym.monthValue) }
+                .onSuccess { data ->
+                    _uiState.update {
+                        it.copy(
+                            events = data.events,
+                            moods = data.moods.mapValues { e -> e.value.mood },
+                            error = null
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    _uiState.update { st ->
+                        if (st.events.isEmpty() && st.moods.isEmpty()) {
+                            st.copy(error = e.message)
+                        } else {
+                            st
+                        }
+                    }
+                }
         }
     }
 

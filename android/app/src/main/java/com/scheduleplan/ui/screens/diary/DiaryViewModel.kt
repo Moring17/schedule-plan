@@ -25,6 +25,13 @@ data class DiaryUiState(
     val error: String? = null
 )
 
+private data class DiaryAllData(
+    val stories: List<DiaryStoryItem>,
+    val hers: List<HerDiaryItem>,
+    val nights: List<NightNoteItem>,
+    val quotes: List<QuoteItem>
+)
+
 @HiltViewModel
 class DiaryViewModel @Inject constructor(
     private val repository: AiFeaturesRepository
@@ -44,13 +51,58 @@ class DiaryViewModel @Inject constructor(
                 val hers = repository.getHerDiary()
                 val nights = repository.getNightNotes()
                 val quotes = repository.getQuotes()
-                Triple(stories, Triple(hers, nights, quotes), null)
-            }.onSuccess { (stories, rest) ->
-                val (hers, nights, quotes) = rest
+                DiaryAllData(stories, hers, nights, quotes)
+            }.onSuccess { d ->
                 _uiState.update {
-                    it.copy(stories = stories, hers = hers, nights = nights, quotes = quotes)
+                    it.copy(
+                        stories = d.stories,
+                        hers = d.hers,
+                        nights = d.nights,
+                        quotes = d.quotes
+                    )
                 }
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            }
+            refreshAll()
+        }
+    }
+
+    /** 后台并行刷新四个视图；失败时仅在无缓存数据的情况下报错。 */
+    private fun refreshAll() {
+        viewModelScope.launch {
+            runCatching { repository.refreshDiaryStories() }
+                .onSuccess { list -> _uiState.update { it.copy(stories = list, error = null) } }
+                .onFailure { e ->
+                    _uiState.update { st ->
+                        if (st.stories.isEmpty()) st.copy(error = e.message) else st
+                    }
+                }
+        }
+        viewModelScope.launch {
+            runCatching { repository.refreshHerDiary() }
+                .onSuccess { list -> _uiState.update { it.copy(hers = list, error = null) } }
+                .onFailure { e ->
+                    _uiState.update { st ->
+                        if (st.hers.isEmpty()) st.copy(error = e.message) else st
+                    }
+                }
+        }
+        viewModelScope.launch {
+            runCatching { repository.refreshNightNotes() }
+                .onSuccess { list -> _uiState.update { it.copy(nights = list, error = null) } }
+                .onFailure { e ->
+                    _uiState.update { st ->
+                        if (st.nights.isEmpty()) st.copy(error = e.message) else st
+                    }
+                }
+        }
+        viewModelScope.launch {
+            runCatching { repository.refreshQuotes() }
+                .onSuccess { list -> _uiState.update { it.copy(quotes = list, error = null) } }
+                .onFailure { e ->
+                    _uiState.update { st ->
+                        if (st.quotes.isEmpty()) st.copy(error = e.message) else st
+                    }
+                }
         }
     }
 

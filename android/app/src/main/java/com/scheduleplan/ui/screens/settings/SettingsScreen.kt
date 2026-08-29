@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,6 +34,7 @@ import com.scheduleplan.ui.screens.partner.CardSurface
 import com.scheduleplan.ui.screens.partner.CompanionScaffold
 import com.scheduleplan.ui.screens.partner.PageHint
 import com.scheduleplan.ui.screens.partner.SectionTitle
+import androidx.compose.material3.OutlinedTextField
 import java.time.format.DateTimeFormatter
 
 @Composable
@@ -42,6 +44,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
+    val directSettings by viewModel.directSettings.collectAsStateWithLifecycle()
 
     CompanionScaffold(title = "设置", onBack = onBack) {
         if (state.loading) {
@@ -142,6 +145,65 @@ fun SettingsScreen(
                                     selected = themeSettings.mode == mode,
                                     onClick = { viewModel.setThemeMode(mode) },
                                     modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item { SectionTitle("离线直连（PC 不在时）") }
+            item {
+                CardSurface {
+                    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        SwitchRow(
+                            title = "PC 关机时直连 DeepSeek",
+                            subtitle = "后端探不通时，聊天自动走手机外网直连",
+                            checked = directSettings.enabled,
+                            onCheckedChange = viewModel::setDirectEnabled
+                        )
+                        PageHint(
+                            "直连时没有工具（不能查/记计划），AI 用的是手机里的缓存快照：" +
+                                "人设、关于你、记忆、最近对话、今明计划。Key 只存在这台手机上。"
+                        )
+                        OutlinedTextField(
+                            value = state.directKeyDraft,
+                            onValueChange = viewModel::onDirectKeyChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("DeepSeek API Key（sk-…）") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedTextField(
+                            value = state.directModelDraft,
+                            onValueChange = viewModel::onDirectModelChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("模型名") },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            modifier = Modifier.padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = viewModel::saveDirect) {
+                                Text("保存 Key")
+                            }
+                            if (state.directSaved) {
+                                Text(
+                                    text = "已保存",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (directSettings.usable) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "已就绪",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }

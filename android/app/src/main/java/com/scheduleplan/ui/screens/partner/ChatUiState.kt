@@ -18,6 +18,7 @@ data class ChatUiState(
     val streaming: ChatMessageUi? = null,
     val toolStatus: String? = null,
     val connection: ChatConnection = ChatConnection.IDLE,
+    val direct: Boolean = false,
     val error: String? = null,
     val input: String = ""
 )

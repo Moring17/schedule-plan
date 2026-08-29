@@ -2,9 +2,12 @@ package com.scheduleplan.ui.screens.partner
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.scheduleplan.data.ai.OfflinePromptBuilder
+import com.scheduleplan.data.prefs.AiDirectSettings
 import com.scheduleplan.data.remote.AiEvent
 import com.scheduleplan.data.repository.AiChatRepository
 import com.scheduleplan.data.repository.AiFeaturesRepository
+import com.scheduleplan.data.prefs.AiDirectPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,12 +15,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import javax.inject.Inject
 
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     private val repository: AiChatRepository,
-    private val aiFeaturesRepository: AiFeaturesRepository
+    private val aiFeaturesRepository: AiFeaturesRepository,
+    private val aiDirectPreferences: AiDirectPreferences,
+    private val offlinePromptBuilder: OfflinePromptBuilder
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -25,9 +31,13 @@ class ChatViewModel @Inject constructor(
 
     private var sendJob: Job? = null
     private var lastSentText: String? = null
+    private var directSettings: AiDirectSettings = AiDirectSettings()
 
     init {
         loadHistory()
+        viewModelScope.launch {
+            aiDirectPreferences.settings.collect { directSettings = it }
+        }
         viewModelScope.launch {
             repository.observeMessages().collect { rows ->
                 _uiState.update { st ->
@@ -63,8 +73,8 @@ class ChatViewModel @Inject constructor(
     fun recoverConnection() {
         val state = _uiState.value
         if (state.connection == ChatConnection.STREAMING) return
-        if (state.connection == ChatConnection.IDLE && state.error == null) return
-        _uiState.update { it.copy(connection = ChatConnection.IDLE, error = null) }
+        if (state.connection == ChatConnection.IDLE && state.error == null && !state.direct) return
+        _uiState.update { it.copy(connection = ChatConnection.IDLE, direct = false, error = null) }
         loadHistory()
     }
 
@@ -83,52 +93,127 @@ class ChatViewModel @Inject constructor(
             )
         }
         sendJob = viewModelScope.launch {
-            repository.insertMessage(role = "user", content = text)
-            val content = StringBuilder()
-            val thinking = StringBuilder()
-            repository.sendMessage(message = text).collect { event ->
-                when (event) {
-                    is AiEvent.Thinking -> {
-                        thinking.append(event.text)
-                        updateStreaming(content.toString(), thinking.toString())
+            val useDirect = shouldGoDirect()
+            _uiState.update { it.copy(direct = useDirect) }
+            if (useDirect) {
+                sendViaDirect(text)
+            } else {
+                sendViaBackend(text)
+            }
+        }
+    }
+
+    /**
+     * 是否走离线直连：开关打开 + 填了 Key + 后端 3 秒内探不通。
+     * 探测失败（PC 关机/断网）不阻塞发送。
+     */
+    private suspend fun shouldGoDirect(): Boolean {
+        if (!directSettings.usable) return false
+        return !runCatching {
+            withTimeout(3000) { aiFeaturesRepository.isBackendHealthy() }
+        }.getOrDefault(false)
+    }
+
+    private suspend fun sendViaBackend(text: String) {
+        repository.insertMessage(role = "user", content = text)
+        val content = StringBuilder()
+        val thinking = StringBuilder()
+        repository.sendMessage(message = text).collect { event ->
+            when (event) {
+                is AiEvent.Thinking -> {
+                    thinking.append(event.text)
+                    updateStreaming(content.toString(), thinking.toString())
+                }
+                is AiEvent.Delta -> {
+                    content.append(event.text)
+                    updateStreaming(content.toString(), thinking.toString())
+                }
+                is AiEvent.Tool -> {
+                    _uiState.update { it.copy(toolStatus = toolLabel(event.name)) }
+                }
+                is AiEvent.ToolResult -> Unit
+                is AiEvent.Done -> Unit
+                is AiEvent.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            connection = ChatConnection.ERROR,
+                            error = event.message,
+                            toolStatus = null,
+                            input = lastSentText.orEmpty()
+                        )
                     }
-                    is AiEvent.Delta -> {
-                        content.append(event.text)
-                        updateStreaming(content.toString(), thinking.toString())
-                    }
-                    is AiEvent.Tool -> {
-                        _uiState.update { it.copy(toolStatus = toolLabel(event.name)) }
-                    }
-                    is AiEvent.ToolResult -> Unit
-                    is AiEvent.Done -> Unit
-                    is AiEvent.Error -> {
-                        _uiState.update {
-                            it.copy(
-                                connection = ChatConnection.ERROR,
-                                error = event.message,
-                                toolStatus = null,
-                                input = lastSentText.orEmpty()
-                            )
-                        }
-                        return@collect
-                    }
+                    return@collect
                 }
             }
-            val finalContent = content.toString()
-            if (finalContent.isNotBlank()) {
-                repository.insertMessage(
-                    role = "assistant",
-                    content = finalContent,
-                    thinking = thinking.toString().ifBlank { null }
-                )
-            }
+        }
+        finishStreaming(content, thinking)
+    }
+
+    private suspend fun sendViaDirect(text: String) {
+        val systemPrompt = try {
+            offlinePromptBuilder.build()
+        } catch (e: Exception) {
             _uiState.update {
                 it.copy(
-                    streaming = null,
-                    toolStatus = null,
-                    connection = ChatConnection.IDLE
+                    connection = ChatConnection.ERROR,
+                    error = "离线上下文组装失败：${e.message}",
+                    input = lastSentText.orEmpty()
                 )
             }
+            return
+        }
+        val content = StringBuilder()
+        val thinking = StringBuilder()
+        // 先取历史快照再落本地，刚发的这条只经 message 参数发给模型一次
+        val history = repository.recentTurns()
+        repository.insertMessage(role = "user", content = text)
+        repository.sendDirect(
+            settings = directSettings,
+            systemPrompt = systemPrompt,
+            history = history,
+            message = text
+        ).collect { event ->
+            when (event) {
+                is AiEvent.Thinking -> {
+                    thinking.append(event.text)
+                    updateStreaming(content.toString(), thinking.toString())
+                }
+                is AiEvent.Delta -> {
+                    content.append(event.text)
+                    updateStreaming(content.toString(), thinking.toString())
+                }
+                is AiEvent.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            connection = ChatConnection.ERROR,
+                            error = event.message,
+                            toolStatus = null,
+                            input = lastSentText.orEmpty()
+                        )
+                    }
+                    return@collect
+                }
+                else -> Unit
+            }
+        }
+        finishStreaming(content, thinking)
+    }
+
+    private suspend fun finishStreaming(content: StringBuilder, thinking: StringBuilder) {
+        val finalContent = content.toString()
+        if (finalContent.isNotBlank()) {
+            repository.insertMessage(
+                role = "assistant",
+                content = finalContent,
+                thinking = thinking.toString().ifBlank { null }
+            )
+        }
+        _uiState.update {
+            it.copy(
+                streaming = null,
+                toolStatus = null,
+                connection = ChatConnection.IDLE
+            )
         }
     }
 

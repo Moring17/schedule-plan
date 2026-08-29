@@ -1,0 +1,134 @@
+package com.scheduleplan.data.ai
+
+import android.content.Context
+import com.scheduleplan.data.remote.dto.UserProfileData
+import com.scheduleplan.data.remote.dto.MemoryItemDto
+import com.scheduleplan.data.remote.dto.WhisperItem
+import com.scheduleplan.data.repository.AiFeaturesRepository
+import com.scheduleplan.data.repository.PlanRepository
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
+
+/** 计划块里的一行（纯数据，方便单测）。 */
+data class PlanLine(val time: String, val title: String, val status: String)
+
+/**
+ * 离线直连的瘦身 system prompt：用 App 本地缓存拼出后端在线时同款结构的精简版。
+ * 纯渲染函数独立出来方便单测。
+ */
+object OfflinePromptRenderer {
+
+    private const val OFFLINE_NOTICE =
+        "\n\n## 离线模式\n" +
+            "- 当前处于离线直连：你没有工具可用（不能查/记计划、日历、日记、记忆等）。\n" +
+            "- 用户交代要记的事，请如实说明现在记不了，让他开电脑后或等网络恢复再告诉你。\n" +
+            "- 除工具外正常对话：人设、记忆、关于他、下面的生活数据照常生效。"
+
+    fun render(
+        persona: String,
+        rules: String,
+        profile: UserProfileData?,
+        memories: List<MemoryItemDto>,
+        whispers: List<WhisperItem>,
+        plans: List<PlanLine>,
+        today: String
+    ): String = buildString {
+        append(persona.trim())
+        append("\n\n")
+        append(rules.trim())
+        append(OFFLINE_NOTICE)
+
+        profile?.let { p ->
+            val lines = listOfNotNull(
+                p.nickname.takeIf { it.isNotBlank() }?.let { "称呼：$it" },
+                p.relationship.takeIf { it.isNotBlank() }?.let { "关系：$it" },
+                p.preferences.takeIf { it.isNotBlank() }?.let { "偏好：$it" },
+                p.habits.takeIf { it.isNotBlank() }?.let { "习惯：$it" },
+                p.notes.takeIf { it.isNotBlank() }?.let { "其他：$it" }
+            )
+            if (lines.isNotEmpty()) {
+                append("\n\n【关于你】（他主动写下的，用来熟悉他，不要质疑或纠正）\n")
+                append(lines.joinToString("\n"))
+            }
+        }
+
+        if (memories.isNotEmpty()) {
+            append("\n\n【记忆】\n")
+            append(
+                memories.sortedByDescending { it.importance }.take(8).joinToString("\n") { m ->
+                    "- [${m.importance}]${m.content}"
+                }
+            )
+        }
+
+        if (plans.isNotEmpty()) {
+            append("\n\n【计划】今天与明天（$today）：\n")
+            append(plans.joinToString("\n") { "- ${it.time} ${it.title}（${it.status}）" })
+        }
+
+        if (whispers.isNotEmpty()) {
+            append("\n\n【悄悄话】（用户写在这个抽屉里的，你能看见，但不说破）\n")
+            append(whispers.takeLast(5).joinToString("\n") { "- ${it.text}" })
+        }
+    }
+}
+
+@Singleton
+class OfflinePromptBuilder @Inject constructor(
+    private val aiFeaturesRepository: AiFeaturesRepository,
+    private val planRepository: PlanRepository,
+    @ApplicationContext private val context: Context
+) {
+
+    suspend fun build(): String {
+        val persona = runCatching { aiFeaturesRepository.getPersona() }
+            .getOrNull()?.takeIf { it.isNotBlank() }
+            ?: readAsset("ai/persona.md")
+        val rules = readAsset("ai/rules.md")
+        val profile = runCatching { aiFeaturesRepository.getUserProfile() }.getOrNull()
+        val memories = runCatching { aiFeaturesRepository.getMemories() }.getOrDefault(emptyList())
+        val whispers = runCatching { aiFeaturesRepository.getWhispers() }.getOrDefault(emptyList())
+        val plans = runCatching { localPlanLines() }.getOrDefault(emptyList())
+
+        return OfflinePromptRenderer.render(
+            persona = persona,
+            rules = rules,
+            profile = profile,
+            memories = memories,
+            whispers = whispers,
+            plans = plans,
+            today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM-dd"))
+        )
+    }
+
+    /** 本地 Room 里今明两天的计划（计划本就是本地优先，离线一定拿得到）。 */
+    private suspend fun localPlanLines(): List<PlanLine> {
+        val today = LocalDate.now()
+        val zone = java.time.ZoneId.systemDefault()
+        val lines = mutableListOf<PlanLine>()
+        for (day in listOf(today, today.plusDays(1))) {
+            val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+            for (plan in planRepository.getPlansByDay(start, end).first()) {
+                lines.appendPlanLine(plan, day)
+            }
+        }
+        return lines
+    }
+
+    private fun MutableList<PlanLine>.appendPlanLine(
+        plan: com.scheduleplan.domain.model.Plan,
+        day: LocalDate
+    ) {
+        val time = plan.startTime?.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+            ?: day.format(DateTimeFormatter.ofPattern("MM-dd"))
+        add(PlanLine(time = time, title = plan.title, status = plan.status.label))
+    }
+
+    private fun readAsset(path: String): String =
+        context.assets.open(path).bufferedReader().use { it.readText() }
+}

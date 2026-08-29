@@ -2,6 +2,8 @@ package com.scheduleplan.ui.screens.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.scheduleplan.data.prefs.AiDirectPreferences
+import com.scheduleplan.data.prefs.AiDirectSettings
 import com.scheduleplan.data.prefs.ThemeMode
 import com.scheduleplan.data.prefs.ThemePreferences
 import com.scheduleplan.data.prefs.ThemeSettings
@@ -32,6 +34,9 @@ data class SettingsUiState(
     val testResult: String? = null,
     val syncState: SyncState = SyncState(),
     val syncing: Boolean = false,
+    val directKeyDraft: String = "",
+    val directModelDraft: String = AiDirectSettings.DEFAULT_MODEL,
+    val directSaved: Boolean = false,
     val error: String? = null
 )
 
@@ -39,7 +44,8 @@ data class SettingsUiState(
 class SettingsViewModel @Inject constructor(
     private val aiFeaturesRepository: AiFeaturesRepository,
     private val planRepository: PlanRepository,
-    private val themePreferences: ThemePreferences
+    private val themePreferences: ThemePreferences,
+    private val aiDirectPreferences: AiDirectPreferences
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -48,8 +54,23 @@ class SettingsViewModel @Inject constructor(
     val themeSettings: StateFlow<ThemeSettings> = themePreferences.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeSettings())
 
+    val directSettings: StateFlow<AiDirectSettings> = aiDirectPreferences.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AiDirectSettings())
+
     init {
         load()
+        viewModelScope.launch {
+            // 首次把已存的 Key/模型灌入草稿
+            aiDirectPreferences.settings.collect { s ->
+                _uiState.update { st ->
+                    if (st.directKeyDraft.isEmpty() && st.directModelDraft == AiDirectSettings.DEFAULT_MODEL) {
+                        st.copy(directKeyDraft = s.apiKey, directModelDraft = s.model)
+                    } else {
+                        st
+                    }
+                }
+            }
+        }
     }
 
     fun load() {
@@ -142,5 +163,25 @@ class SettingsViewModel @Inject constructor(
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { themePreferences.setMode(mode) }
+    }
+
+    fun setDirectEnabled(enabled: Boolean) {
+        viewModelScope.launch { aiDirectPreferences.setEnabled(enabled) }
+    }
+
+    fun onDirectKeyChange(key: String) {
+        _uiState.update { it.copy(directKeyDraft = key, directSaved = false) }
+    }
+
+    fun onDirectModelChange(model: String) {
+        _uiState.update { it.copy(directModelDraft = model, directSaved = false) }
+    }
+
+    fun saveDirect() {
+        viewModelScope.launch {
+            aiDirectPreferences.setApiKey(_uiState.value.directKeyDraft)
+            aiDirectPreferences.setModel(_uiState.value.directModelDraft)
+            _uiState.update { it.copy(directSaved = true) }
+        }
     }
 }

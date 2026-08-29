@@ -136,6 +136,7 @@ fun ChatScreen(
         ) {
             PartnerTopBar(
                 connection = state.connection,
+                direct = state.direct,
                 onTitleClick = { scope.launch { drawerState.open() } }
             )
 
@@ -205,7 +206,11 @@ private fun SidebarItem(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PartnerTopBar(connection: ChatConnection, onTitleClick: () -> Unit) {
+private fun PartnerTopBar(
+    connection: ChatConnection,
+    direct: Boolean,
+    onTitleClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -230,13 +235,25 @@ private fun PartnerTopBar(connection: ChatConnection, onTitleClick: () -> Unit) 
                 .size(8.dp)
                 .clip(CircleShape)
                 .background(
-                    when (connection) {
-                        ChatConnection.STREAMING -> MaterialTheme.colorScheme.tertiary
-                        ChatConnection.ERROR -> MaterialTheme.colorScheme.error
+                    when {
+                        connection == ChatConnection.STREAMING -> MaterialTheme.colorScheme.tertiary
+                        connection == ChatConnection.ERROR -> MaterialTheme.colorScheme.error
                         else -> MaterialTheme.colorScheme.primary
                     }
                 )
         )
+        if (direct) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "离线直连",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            )
+        }
     }
 }
 

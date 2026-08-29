@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,6 +71,18 @@ fun ChatScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    // 打开页面默认定位到最新对话；新消息/流式追加时若在底部附近则跟随滚动
+    LaunchedEffect(state.messages.size, state.streaming?.content?.length) {
+        val total = listState.layoutInfo.totalItemsCount
+        if (total == 0) return@LaunchedEffect
+        val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+        val nearBottom = lastVisible == -1 || lastVisible >= total - 2
+        if (nearBottom) {
+            listState.animateScrollToItem(total - 1)
+        }
+    }
 
     // 断线自恢复：Partner 页可见期间每 15 秒探测一次后端，恢复后自动重连
     LaunchedEffect(Unit) {
@@ -127,6 +140,7 @@ fun ChatScreen(
             )
 
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),

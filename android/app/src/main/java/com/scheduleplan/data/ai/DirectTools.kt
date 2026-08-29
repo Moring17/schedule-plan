@@ -1,0 +1,165 @@
+package com.scheduleplan.data.ai
+
+import com.google.gson.JsonParser
+import com.scheduleplan.data.repository.PlanRepository
+import com.scheduleplan.domain.model.Plan
+import com.scheduleplan.domain.model.Priority
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
+
+/**
+ * 离线直连可用的本地工具：查/记/完成计划。
+ * 直接操作本地 Room（createPlan/setCompleted 自带待同步队列，联网后自动上传）。
+ */
+@Singleton
+class DirectTools @Inject constructor(
+    private val planRepository: PlanRepository
+) {
+
+    val schemas: List<Map<String, Any>> by lazy {
+        listOf(
+            mapOf(
+                "type" to "function",
+                "function" to mapOf(
+                    "name" to "list_plans",
+                    "description" to "查看今明两天的计划（含本地 id，可交给 complete_plan）",
+                    "parameters" to mapOf("type" to "object", "properties" to emptyMap<String, Any>())
+                )
+            ),
+            mapOf(
+                "type" to "function",
+                "function" to mapOf(
+                    "name" to "create_plan",
+                    "description" to "记一条新计划。用户没说时间就不填 start_time",
+                    "parameters" to mapOf(
+                        "type" to "object",
+                        "properties" to mapOf(
+                            "title" to mapOf("type" to "string", "description" to "计划标题，简短"),
+                            "start_time" to mapOf(
+                                "type" to "string",
+                                "description" to "开始时间，格式 YYYY-MM-DD HH:MM；用户没提时间就省略"
+                            ),
+                            "priority" to mapOf(
+                                "type" to "string",
+                                "enum" to listOf("high", "medium", "low"),
+                                "description" to "优先级，默认 medium"
+                            )
+                        ),
+                        "required" to listOf("title")
+                    )
+                )
+            ),
+            mapOf(
+                "type" to "function",
+                "function" to mapOf(
+                    "name" to "complete_plan",
+                    "description" to "把一条计划标记为完成，优先用 list_plans 给出的 plan_id",
+                    "parameters" to mapOf(
+                        "type" to "object",
+                        "properties" to mapOf(
+                            "plan_id" to mapOf("type" to "integer", "description" to "list_plans 返回的本地 id"),
+                            "match_title" to mapOf("type" to "string", "description" to "备选：按标题包含匹配")
+                        )
+                    )
+                )
+            )
+        )
+    }
+
+    /** 执行工具，返回 (是否成功, 给模型看的文本)。 */
+    suspend fun execute(name: String, argsJson: String): Pair<Boolean, String> = try {
+        val args = parseArgs(argsJson)
+        when (name) {
+            "list_plans" -> listPlans()
+            "create_plan" -> createPlan(args)
+            "complete_plan" -> completePlan(args)
+            else -> false to "未知工具：$name"
+        }
+    } catch (e: Exception) {
+        false to "工具执行失败：${e.message}"
+    }
+
+    private suspend fun listPlans(): Pair<Boolean, String> {
+        val plans = TodayTomorrowPlans.fetch(planRepository)
+        if (plans.isEmpty()) return true to "今明两天没有计划。"
+        return true to plans.joinToString("\n") { p ->
+            "#${p.id} ${p.startTime?.format(FMT) ?: "无时间"} ${p.title}（${p.status.label}）"
+        }
+    }
+
+    private suspend fun createPlan(args: Map<String, Any?>): Pair<Boolean, String> {
+        val title = (args["title"] as? String)?.trim().orEmpty()
+        if (title.isEmpty()) return false to "title 不能为空"
+        val startTime = (args["start_time"] as? String)?.let { parseDateTime(it) }
+        val priority = when (args["priority"] as? String) {
+            "high" -> Priority.HIGH
+            "low" -> Priority.LOW
+            else -> Priority.MEDIUM
+        }
+        val id = planRepository.createPlan(
+            Plan(title = title, startTime = startTime, priority = priority, source = "ai")
+        )
+        return true to "已记下计划：$title" + (startTime?.let { "（${it.format(FMT)}）" } ?: "")
+    }
+
+    private suspend fun completePlan(args: Map<String, Any?>): Pair<Boolean, String> {
+        val planId = (args["plan_id"] as? Number)?.toLong()
+        if (planId != null && planId > 0) {
+            planRepository.setCompleted(planId, true)
+            return true to "已把计划 #$planId 标记完成。"
+        }
+        val match = (args["match_title"] as? String)?.trim().orEmpty()
+        if (match.isNotEmpty()) {
+            val hit = TodayTomorrowPlans.fetch(planRepository)
+                .firstOrNull { it.title.contains(match) && it.status != com.scheduleplan.domain.model.PlanStatus.COMPLETED }
+            if (hit != null) {
+                planRepository.setCompleted(hit.id, true)
+                return true to "已把「${hit.title}」标记完成。"
+            }
+            return false to "没找到标题含「$match」的未完成计划。"
+        }
+        return false to "需要 plan_id 或 match_title"
+    }
+
+    private fun parseArgs(argsJson: String): Map<String, Any?> {
+        if (argsJson.isBlank()) return emptyMap()
+        val obj = JsonParser.parseString(argsJson).asJsonObject
+        return obj.entrySet().associate { (k, v) ->
+            k to when {
+                v.isJsonNull -> null
+                v.isJsonPrimitive -> v.asString
+                else -> v.toString()
+            }
+        }
+    }
+
+    /** "2026-08-30 08:00" / "2026-08-30T08:00" → LocalDateTime；解析不了返回 null。 */
+    private fun parseDateTime(raw: String): LocalDateTime? = try {
+        LocalDateTime.parse(raw.trim().replace('T', ' '), FMT)
+    } catch (e: Exception) {
+        try {
+            LocalDate.parse(raw.trim(), DateTimeFormatter.ofPattern("yyyy-MM-dd")).atStartOfDay()
+        } catch (e2: Exception) {
+            null
+        }
+    }
+
+    companion object {
+        private val FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+    }
+}
+
+/** 查今明两天计划（DirectTools 内部共用）。 */
+internal object TodayTomorrowPlans {
+    suspend fun fetch(planRepository: PlanRepository): List<com.scheduleplan.domain.model.Plan> {
+        val zone = java.time.ZoneId.systemDefault()
+        val today = LocalDate.now()
+        val start = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        return planRepository.getPlansByDay(start, end).first()
+    }
+}

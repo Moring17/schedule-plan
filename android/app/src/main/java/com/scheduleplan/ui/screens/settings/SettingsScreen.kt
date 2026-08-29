@@ -163,8 +163,8 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setDirectEnabled
                         )
                         PageHint(
-                            "直连时没有工具（不能查/记计划），AI 用的是手机里的缓存快照：" +
-                                "人设、关于你、记忆、最近对话、今明计划。Key 只存在这台手机上。"
+                            "直连时只有本地计划工具（查/记/完成计划，联网后自动同步），其余能力降级；" +
+                                "AI 用手机缓存里的：人设、关于你、记忆、最近对话、今明计划。Key 只存在这台手机上。"
                         )
                         OutlinedTextField(
                             value = state.directKeyDraft,

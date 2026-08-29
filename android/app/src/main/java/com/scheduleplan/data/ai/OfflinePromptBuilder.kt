@@ -22,11 +22,12 @@ data class PlanLine(val time: String, val title: String, val status: String)
  */
 object OfflinePromptRenderer {
 
-    private const val OFFLINE_NOTICE =
+    private fun offlineNotice(today: String): String =
         "\n\n## 离线模式\n" +
-            "- 当前处于离线直连：你没有工具可用（不能查/记计划、日历、日记、记忆等）。\n" +
-            "- 用户交代要记的事，请如实说明现在记不了，让他开电脑后或等网络恢复再告诉你。\n" +
-            "- 除工具外正常对话：人设、记忆、关于他、下面的生活数据照常生效。"
+            "- 你只有三个计划工具可用：list_plans（查今明计划）、create_plan（记计划）、complete_plan（完成计划）。\n" +
+            "- 其余工具都不可用：日历、心情、日记、悄悄话、记忆、心跳等操作现在做不了，用户要记就请他稍后再说，如实说明。\n" +
+            "- 今天日期：$today。用户说「明天/后天」时据此换算成 YYYY-MM-DD 再填 start_time。\n" +
+            "- 除工具限制外正常对话：人设、记忆、关于他、下面的生活数据照常生效。"
 
     fun render(
         persona: String,
@@ -40,7 +41,7 @@ object OfflinePromptRenderer {
         append(persona.trim())
         append("\n\n")
         append(rules.trim())
-        append(OFFLINE_NOTICE)
+        append(offlineNotice(today))
 
         profile?.let { p ->
             val lines = listOfNotNull(

@@ -37,12 +37,15 @@ class OfflinePromptBuilderTest {
     }
 
     @Test
-    fun `offline notice forbids tools`() {
+    fun `offline notice limits tools to plan trio and states today`() {
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
             memories = emptyList(), whispers = emptyList(), plans = emptyList(), today = "08-29"
         )
-        assertTrue(prompt.contains("没有工具可用"))
+        assertTrue(prompt.contains("只有三个计划工具可用"))
+        assertTrue(prompt.contains("list_plans"))
+        assertTrue(prompt.contains("今天日期：08-29"))
+        assertTrue(prompt.contains("其余工具都不可用"))
         assertFalse(prompt.contains("【关于你】"))
         assertFalse(prompt.contains("【记忆】"))
         assertFalse(prompt.contains("【计划】"))

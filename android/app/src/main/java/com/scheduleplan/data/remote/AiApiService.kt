@@ -34,7 +34,7 @@ interface AiApiService {
 
     /** 离线直连消息补录（服务端按内容去重，重传安全）。 */
     @POST("ai/history/import")
-    suspend fun importHistory(@Body body: Map<String, Any>): Response<ApiResponse<Map<String, Int>>>
+    suspend fun importHistory(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<ApiResponse<Map<String, Int>>>
 
     // --- 悄悄话 ---
 
@@ -42,7 +42,7 @@ interface AiApiService {
     suspend fun getWhispers(): Response<ApiResponse<List<WhisperItem>>>
 
     @POST("ai/whispers")
-    suspend fun postWhisper(@Body body: Map<String, Any>): Response<ApiResponse<Unit>>
+    suspend fun postWhisper(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<ApiResponse<Unit>>
 
     @DELETE("ai/whispers/{id}")
     suspend fun deleteWhisper(@Path("id") id: Long): Response<ApiResponse<Unit>>
@@ -56,13 +56,13 @@ interface AiApiService {
     ): Response<ApiResponse<CalData>>
 
     @POST("ai/cal/events")
-    suspend fun postCalEvent(@Body body: Map<String, Any>): Response<ApiResponse<Unit>>
+    suspend fun postCalEvent(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<ApiResponse<Unit>>
 
     @DELETE("ai/cal/events/{id}")
     suspend fun deleteCalEvent(@Path("id") id: Long): Response<ApiResponse<Unit>>
 
     @PUT("ai/cal/mood")
-    suspend fun putMood(@Body body: Map<String, Any>): Response<ApiResponse<Unit>>
+    suspend fun putMood(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<ApiResponse<Unit>>
 
     // --- 日记 ---
 
@@ -96,7 +96,7 @@ interface AiApiService {
     suspend fun deleteNightNote(@Path("id") id: Long): Response<ApiResponse<Unit>>
 
     @POST("ai/diary/quotes")
-    suspend fun postQuote(@Body body: Map<String, Any>): Response<ApiResponse<Unit>>
+    suspend fun postQuote(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<ApiResponse<Unit>>
 
     @DELETE("ai/diary/quotes/{id}")
     suspend fun deleteQuote(@Path("id") id: Long): Response<ApiResponse<Unit>>
@@ -107,7 +107,7 @@ interface AiApiService {
     suspend fun getMemories(): Response<ApiResponse<List<MemoryItemDto>>>
 
     @POST("ai/memories")
-    suspend fun createMemory(@Body body: Map<String, Any>): Response<ApiResponse<MemoryCreatedDto>>
+    suspend fun createMemory(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<ApiResponse<MemoryCreatedDto>>
 
     @DELETE("ai/memories/{id}")
     suspend fun deleteMemory(@Path("id") id: Long): Response<ApiResponse<Unit>>

@@ -403,3 +403,32 @@ sleep 记录（总时长）              → daily_records.sleep_hours
 ---
 
 本文档 v1.0 已定稿。实施进度见 §8 分阶段计划，当前 P1 进行中。
+
+---
+
+## 11. 第四期：个性化 + 手环健康 + 角色卡导入（2026-08-29）
+
+参考 orangechat（橘瓣，RikkaHub 增强版）个性化定制思路，本轮落地三项（LC 通知方案评估后暂缓，ntfy 仍为主通道）：
+
+### 11.1 主题个性化（设置 → 个性化）
+- **配色方案**：原色（保持既有观感不变）之外新增樱粉/蜜橘/薄荷/暮紫/深海五套调色板，与莫兰迪/液态玻璃两风格、亮暗三态自由叠加（`ui/theme/Palettes.kt`）。
+- **气泡透明度**：滑杆 30%–100%；用户气泡直接用该透明度，助手气泡按 0.72 倍率（默认 100% 时与旧版观感完全一致）。
+- **思维链样式**：仅标签（原样）/ 可展开（点击「已思考 ▸」展开思考内容）/ 隐藏。
+- **AI 头像框**：聊天页新增 AI 头像（心形），四款框：无框 / 渐变环 / 双色环 / 柔光。
+- **字体包导入**：SAF 选 .ttf/.otf → 拷入 filesDir/fonts → 全局 Typography 覆盖；可一键恢复默认。
+
+### 11.2 手环健康（Gadgetbridge，设置 → 手环健康）
+- 设备：红米 Watch 5（Gadgetbridge「Mostly supported」，需先在小米运动健康配对取 token 填入 GB）。
+- 通路（无 Shizuku/root）：GB「自动导出」SQLite 库到目录 → App SAF 选同一目录 → 拷到缓存只读查询 → 快照存 DataStore（`gb_health_preferences`）。
+- 数据表：小米系 `XIAOMI_DAILY_SUMMARY_SAMPLE`（步数/卡路里/静息·平均·最高心率/血氧均值/压力均值）、`XIAOMI_ACTIVITY_SAMPLE`（明细兜底 + 最新血氧/压力）、`XIAOMI_SLEEP_TIME_SAMPLE`（最近夜间睡眠，跳过 IS_AWAKE=1 小睡）；时间戳秒/毫秒自适应；非小米设备回退通用 `ACTIVITY_SAMPLE`（仅步数/心率）。
+- Intent API：App 广播 `command.ACTIVITY_SYNC` + `command.TRIGGER_DATABASE_EXPORT`（双动作兼容）触发同步导出；监听 `action.DATABASE_EXPORT_SUCCESS`（manifest receiver）自动重读。GB 侧需开 设置→开发者选项→Intent API（导出类目），同步类目还需设备级开启。
+- 注入点：离线直连 system prompt 新增【健康】段（数据旧于 3 天自动不注入）；直连工具新增 `get_health`（默认先重读导出目录，失败退缓存快照）；「设置」页显示最近数据摘要 + 立即同步按钮。
+- 隐私：数据全程留本机，不上传任何服务器。
+
+### 11.3 SillyTavern 角色卡导入（记忆页 → 关于他）
+- 支持 PNG 内嵌卡（tEXt `chara`/`ccv3`，base64）与直接 JSON 文件；V1/V2/V3 规格兼容（`data/ai/CharacterCardParser.kt`）。
+- 解析 name/description/personality/scenario/system_prompt/first_mes → 生成人设 Markdown 填入编辑框并标脏（不自动保存），用户润色后走既有「保存人设」PUT 流程；字段按 4000 字符截断保护上下文。
+
+### 11.4 验证状态
+- `assembleDebug` 通过；`testDebugUnitTest` 全绿（新增健康段渲染用例：新鲜数据注入 / 旧于 3 天不注入）。
+- 真机（9c33fec2）本轮未连接，待装机冒烟：个性化卡片、GB 目录选择+立即同步、角色卡导入三处入口。

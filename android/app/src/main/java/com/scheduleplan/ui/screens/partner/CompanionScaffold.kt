@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.scheduleplan.data.prefs.ThemeStyle
+import com.scheduleplan.ui.theme.LocalThemeStyle
 
 @Composable
 fun CompanionScaffold(
@@ -37,6 +39,7 @@ fun CompanionScaffold(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val darkTheme = isSystemInDarkTheme()
+    val themeStyle = LocalThemeStyle.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -44,6 +47,11 @@ fun CompanionScaffold(
                 Brush.verticalGradient(
                     colors = if (darkTheme) {
                         listOf(Color.Transparent, Color.Transparent)
+                    } else if (themeStyle == ThemeStyle.LIQUID) {
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
+                        )
                     } else {
                         listOf(
                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
@@ -145,11 +153,25 @@ fun CardSurface(
     color: Color? = null,
     content: @Composable () -> Unit
 ) {
+    val themeStyle = LocalThemeStyle.current
+    val liquid = themeStyle == ThemeStyle.LIQUID
     Surface(
         modifier = modifier,
-        color = color ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f),
+        color = if (liquid) {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+        } else {
+            color ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
+        },
         shape = RoundedCornerShape(12.dp),
-        tonalElevation = 0.dp
+        tonalElevation = 0.dp,
+        border = if (liquid) {
+            androidx.compose.foundation.BorderStroke(
+                1.dp,
+                Color.White.copy(alpha = if (isSystemInDarkTheme()) 0.12f else 0.45f)
+            )
+        } else {
+            null
+        }
     ) {
         content()
     }

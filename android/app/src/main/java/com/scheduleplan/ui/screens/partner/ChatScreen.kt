@@ -25,8 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.ChatBubble
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Psychology
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -64,7 +64,7 @@ fun ChatScreen(
     onOpenCalendar: () -> Unit = {},
     onOpenDiary: () -> Unit = {},
     onOpenMemories: () -> Unit = {},
-    onOpenNotifications: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -110,9 +110,9 @@ fun ChatScreen(
                     scope.launch { drawerState.close() }
                     onOpenMemories()
                 }
-                SidebarItem(Icons.Outlined.Notifications, "通知") {
+                SidebarItem(Icons.Outlined.Settings, "设置") {
                     scope.launch { drawerState.close() }
-                    onOpenNotifications()
+                    onOpenSettings()
                 }
             }
         }

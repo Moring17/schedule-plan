@@ -8,7 +8,7 @@ sealed class Screen(val route: String) {
     data object Calendar : Screen("ai_calendar")
     data object Diary : Screen("ai_diary")
     data object Memories : Screen("ai_memories")
-    data object Notifications : Screen("ai_notifications")
+    data object Settings : Screen("settings")
     data object PlanList : Screen("plan_list")
     data object PlanDetail : Screen("plan_detail/{planId}") {
         fun createRoute(planId: Long) = "plan_detail/$planId"

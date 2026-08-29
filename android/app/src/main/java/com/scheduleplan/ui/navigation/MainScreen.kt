@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.scheduleplan.ui.screens.home.HomeScreen
 import com.scheduleplan.ui.screens.partner.ChatScreen
 import com.scheduleplan.ui.screens.plan.PlanListScreen
+import com.scheduleplan.data.prefs.ThemeStyle
+import com.scheduleplan.ui.theme.LocalThemeStyle
 
 private enum class MainTab(val route: String, val label: String) {
     PLAN(Screen.PlanList.route, "Plan"),
@@ -52,10 +54,11 @@ fun MainScreen(
     onOpenCalendar: () -> Unit,
     onOpenDiary: () -> Unit,
     onOpenMemories: () -> Unit,
-    onOpenNotifications: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.PLAN) }
     val darkTheme = isSystemInDarkTheme()
+    val themeStyle = LocalThemeStyle.current
     val imeVisible = WindowInsets.isImeVisible
     val context = LocalContext.current
 
@@ -104,6 +107,11 @@ fun MainScreen(
                     Brush.verticalGradient(
                         colors = if (darkTheme) {
                             listOf(Color.Transparent, Color.Transparent)
+                        } else if (themeStyle == ThemeStyle.LIQUID) {
+                            listOf(
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
+                            )
                         } else {
                             listOf(
                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
@@ -125,12 +133,13 @@ fun MainScreen(
                         onOpenCalendar = onOpenCalendar,
                         onOpenDiary = onOpenDiary,
                         onOpenMemories = onOpenMemories,
-                        onOpenNotifications = onOpenNotifications
+                        onOpenSettings = onOpenSettings
                     )
                     MainTab.PLAN -> PlanListScreen(
                         onNavigateToDetail = onNavigateToDetail,
                         onNavigateToCreate = onNavigateToCreate,
-                        onNavigateToSearch = onNavigateToSearch
+                        onNavigateToSearch = onNavigateToSearch,
+                        onOpenSettings = onOpenSettings
                     )
                 }
             }

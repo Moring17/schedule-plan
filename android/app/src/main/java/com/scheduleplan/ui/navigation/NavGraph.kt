@@ -11,7 +11,7 @@ import com.scheduleplan.ui.screens.plan.PlanEditScreen
 import com.scheduleplan.ui.screens.calendar.CalendarScreen
 import com.scheduleplan.ui.screens.diary.DiaryScreen
 import com.scheduleplan.ui.screens.memories.MemoriesScreen
-import com.scheduleplan.ui.screens.notifications.NotificationSettingsScreen
+import com.scheduleplan.ui.screens.settings.SettingsScreen
 import com.scheduleplan.ui.screens.whispers.WhispersScreen
 import com.scheduleplan.ui.screens.search.SearchScreen
 import com.scheduleplan.ui.screens.tag.TagManageScreen
@@ -45,8 +45,8 @@ fun NavGraph(navController: NavHostController) {
                 onOpenMemories = {
                     navController.navigate(Screen.Memories.route)
                 },
-                onOpenNotifications = {
-                    navController.navigate(Screen.Notifications.route)
+                onOpenSettings = {
+                    navController.navigate(Screen.Settings.route)
                 }
             )
         }
@@ -67,8 +67,8 @@ fun NavGraph(navController: NavHostController) {
             MemoriesScreen(onBack = { navController.popBackStack() })
         }
 
-        composable(Screen.Notifications.route) {
-            NotificationSettingsScreen(onBack = { navController.popBackStack() })
+        composable(Screen.Settings.route) {
+            SettingsScreen(onBack = { navController.popBackStack() })
         }
 
         composable(

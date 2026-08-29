@@ -7,9 +7,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import com.scheduleplan.data.notification.NotificationHelper
+import com.scheduleplan.data.prefs.ThemePreferences
+import com.scheduleplan.data.prefs.ThemeSettings
 import com.scheduleplan.data.repository.AiFeaturesRepository
 import com.scheduleplan.ui.navigation.NavGraph
 import com.scheduleplan.ui.theme.SchedulePlanTheme
@@ -25,12 +29,17 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var aiFeaturesRepository: AiFeaturesRepository
 
+    @Inject
+    lateinit var themePreferences: ThemePreferences
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
         setContent {
-            SchedulePlanTheme {
+            val themeSettings by themePreferences.settings
+                .collectAsStateWithLifecycle(initialValue = ThemeSettings())
+            SchedulePlanTheme(settings = themeSettings) {
                 val navController = rememberNavController()
                 NavGraph(navController = navController)
             }

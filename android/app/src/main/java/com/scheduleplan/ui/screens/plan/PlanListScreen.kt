@@ -29,8 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -80,6 +80,7 @@ fun PlanListScreen(
     onNavigateToDetail: (Long) -> Unit,
     onNavigateToCreate: () -> Unit,
     onNavigateToSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: PlanListViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -96,9 +97,8 @@ fun PlanListScreen(
         modifier = Modifier.fillMaxSize()
     ) {
         PlanHeader(
-            syncState = uiState.syncState,
-            onSync = { viewModel.loadPlans() },
-            onSearch = onNavigateToSearch
+            onSearch = onNavigateToSearch,
+            onSettings = onOpenSettings
         )
         SyncStatusBar(syncState = uiState.syncState)
         ViewModeSelector(
@@ -222,9 +222,8 @@ fun PlanListScreen(
 
 @Composable
 private fun PlanHeader(
-    syncState: SyncState,
-    onSync: () -> Unit,
-    onSearch: () -> Unit
+    onSearch: () -> Unit,
+    onSettings: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -238,20 +237,12 @@ private fun PlanHeader(
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f)
         )
-        IconButton(onClick = onSync) {
-            if (syncState.status == SyncStatus.SYNCING) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            } else {
-                Icon(
-                    Icons.Default.Refresh,
-                    contentDescription = "同步",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+        IconButton(onClick = onSettings) {
+            Icon(
+                Icons.Default.Settings,
+                contentDescription = "设置",
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
         IconButton(onClick = onSearch) {
             Icon(

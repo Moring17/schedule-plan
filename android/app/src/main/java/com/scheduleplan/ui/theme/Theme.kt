@@ -5,11 +5,15 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.scheduleplan.data.prefs.ThemeSettings
+import com.scheduleplan.data.prefs.ThemeStyle
 
 private val LightColorScheme = lightColorScheme(
     primary = PrimaryLight,
@@ -55,12 +59,70 @@ private val DarkColorScheme = darkColorScheme(
     outline = OutlineDark
 )
 
+private val LiquidLightColorScheme = lightColorScheme(
+    primary = LiquidPrimaryLight,
+    onPrimary = LiquidOnPrimaryLight,
+    primaryContainer = LiquidPrimaryContainerLight,
+    onPrimaryContainer = LiquidOnPrimaryContainerLight,
+    secondary = LiquidSecondaryLight,
+    onSecondary = LiquidOnSecondaryLight,
+    secondaryContainer = LiquidSecondaryContainerLight,
+    onSecondaryContainer = LiquidOnSecondaryContainerLight,
+    tertiary = LiquidTertiaryLight,
+    onTertiary = LiquidOnTertiaryLight,
+    background = LiquidBackgroundLight,
+    onBackground = LiquidOnBackgroundLight,
+    surface = LiquidSurfaceLight,
+    onSurface = LiquidOnSurfaceLight,
+    surfaceVariant = LiquidSurfaceVariantLight,
+    onSurfaceVariant = LiquidOnSurfaceVariantLight,
+    error = LiquidErrorLight,
+    onError = LiquidOnErrorLight,
+    outline = LiquidOutlineLight
+)
+
+private val LiquidDarkColorScheme = darkColorScheme(
+    primary = LiquidPrimaryDark,
+    onPrimary = LiquidOnPrimaryDark,
+    primaryContainer = LiquidPrimaryContainerDark,
+    onPrimaryContainer = LiquidOnPrimaryContainerDark,
+    secondary = LiquidSecondaryDark,
+    onSecondary = LiquidOnSecondaryDark,
+    secondaryContainer = LiquidSecondaryContainerDark,
+    onSecondaryContainer = LiquidOnSecondaryContainerDark,
+    tertiary = LiquidTertiaryDark,
+    onTertiary = LiquidOnTertiaryDark,
+    background = LiquidBackgroundDark,
+    onBackground = LiquidOnBackgroundDark,
+    surface = LiquidSurfaceDark,
+    onSurface = LiquidOnSurfaceDark,
+    surfaceVariant = LiquidSurfaceVariantDark,
+    onSurfaceVariant = LiquidOnSurfaceVariantDark,
+    error = LiquidErrorDark,
+    onError = LiquidOnErrorDark,
+    outline = LiquidOutlineDark
+)
+
+/** 当前主题风格：供浮层组件按风格微调（玻璃描边/渐变等）。 */
+val LocalThemeStyle = staticCompositionLocalOf { ThemeStyle.MORANDI }
+
 @Composable
 fun SchedulePlanTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    settings: ThemeSettings = ThemeSettings(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val darkTheme = when (settings.mode) {
+        com.scheduleplan.data.prefs.ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        com.scheduleplan.data.prefs.ThemeMode.LIGHT -> false
+        com.scheduleplan.data.prefs.ThemeMode.DARK -> true
+    }
+    val liquid = settings.style == ThemeStyle.LIQUID
+    val colorScheme = when {
+        liquid && darkTheme -> LiquidDarkColorScheme
+        liquid -> LiquidLightColorScheme
+        darkTheme -> DarkColorScheme
+        else -> LightColorScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -71,9 +133,11 @@ fun SchedulePlanTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalThemeStyle provides settings.style) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

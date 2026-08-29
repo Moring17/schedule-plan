@@ -40,6 +40,7 @@ class ChatViewModel @Inject constructor(
         }
         viewModelScope.launch {
             repository.observeMessages().collect { rows ->
+                android.util.Log.d("ChatFlow", "observeMessages emitted size=${rows.size}")
                 _uiState.update { st ->
                     st.copy(
                         messages = rows.map {
@@ -96,12 +97,14 @@ class ChatViewModel @Inject constructor(
         }
         sendJob = viewModelScope.launch {
             val useDirect = shouldGoDirect()
+            android.util.Log.d("ChatFlow", "send useDirect=$useDirect text=$text")
             _uiState.update { it.copy(direct = useDirect) }
             if (useDirect) {
                 sendViaDirect(text)
             } else {
                 sendViaBackend(text)
             }
+            android.util.Log.d("ChatFlow", "send finished")
         }
     }
 
@@ -110,7 +113,10 @@ class ChatViewModel @Inject constructor(
      * 探测失败（PC 关机/断网）不阻塞发送。
      */
     private suspend fun shouldGoDirect(): Boolean {
-        if (!directSettings.usable) return false
+        if (!directSettings.usable) {
+            android.util.Log.d("ChatFlow", "direct disabled, go backend")
+            return false
+        }
         return !runCatching {
             withTimeout(3000) { aiFeaturesRepository.isBackendHealthy() }
         }.getOrDefault(false)
@@ -136,6 +142,7 @@ class ChatViewModel @Inject constructor(
                 is AiEvent.ToolResult -> Unit
                 is AiEvent.Done -> Unit
                 is AiEvent.Error -> {
+                    android.util.Log.d("ChatFlow", "backend SSE error: ${event.message}")
                     _uiState.update {
                         it.copy(
                             connection = ChatConnection.ERROR,
@@ -202,15 +209,31 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun finishStreaming(content: StringBuilder, thinking: StringBuilder, uploaded: Boolean) {
-        val finalContent = content.toString()
-        if (finalContent.isNotBlank()) {
-            repository.insertMessage(
-                role = "assistant",
-                content = finalContent,
-                thinking = thinking.toString().ifBlank { null },
-                uploaded = uploaded
-            )
+        // 错误分支已经设置了提示与状态：保留真实错误，只清理流式气泡
+        if (_uiState.value.connection == ChatConnection.ERROR) {
+            _uiState.update { it.copy(streaming = null, toolStatus = null) }
+            return
         }
+        val finalContent = content.toString()
+        android.util.Log.d("ChatFlow", "finishStreaming len=${finalContent.length} uploaded=$uploaded")
+        if (finalContent.isBlank()) {
+            // 流结束但一个字都没收到：按失败处理，绝不无声吞掉
+            _uiState.update {
+                it.copy(
+                    connection = ChatConnection.ERROR,
+                    error = "回复中断了（没收到内容）——点这里重试或重新发送",
+                    toolStatus = null,
+                    input = lastSentText.orEmpty()
+                )
+            }
+            return
+        }
+        repository.insertMessage(
+            role = "assistant",
+            content = finalContent,
+            thinking = thinking.toString().ifBlank { null },
+            uploaded = uploaded
+        )
         _uiState.update {
             it.copy(
                 streaming = null,

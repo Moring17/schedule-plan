@@ -5,7 +5,9 @@ import com.google.gson.JsonParser
 import com.scheduleplan.data.ai.DirectTools
 import com.scheduleplan.data.prefs.AiDirectSettings
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
 import okhttp3.MediaType.Companion.toMediaType
@@ -123,7 +125,7 @@ class DirectChatClient @Inject constructor(
         emit(AiEvent.Done(0L))
     }
 
-    /** 单轮 SSE：发请求并解析 delta/tool_calls/finish。 */
+    /** 单轮 SSE：发请求并解析 delta/tool_calls/finish。缓冲无限，事件绝不允许被静默丢弃。 */
     private fun streamRound(
         messages: List<Map<String, Any?>>,
         settings: AiDirectSettings
@@ -154,7 +156,7 @@ class DirectChatClient @Inject constructor(
                     close()
                     return
                 }
-                parseChunk(data).forEach { trySend(it) }
+                parseChunk(data).forEach { trySendBlocking(it) }
             }
 
             override fun onClosed(eventSource: EventSource) {
@@ -173,7 +175,8 @@ class DirectChatClient @Inject constructor(
                     t != null -> "直连失败：${t.message}"
                     else -> "直连失败：无法连接 DeepSeek"
                 }
-                trySend(RoundEvent.Error(msg))
+                android.util.Log.d("ChatFlow", "direct SSE onFailure: $msg")
+                trySendBlocking(RoundEvent.Error(msg))
                 close()
             }
         }
@@ -181,7 +184,7 @@ class DirectChatClient @Inject constructor(
         val source = EventSources.createFactory(client)
             .newEventSource(request, listener)
         awaitClose { source.cancel() }
-    }
+    }.buffer(capacity = kotlinx.coroutines.channels.Channel.UNLIMITED)
 
     private fun parseChunk(data: String): List<RoundEvent> {
         val obj = try {

@@ -5,7 +5,9 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.scheduleplan.BuildConfig
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -51,7 +53,7 @@ class AiChatClient @Inject constructor(
                 type: String?,
                 data: String
             ) {
-                parseEvent(type, data)?.let { trySend(it) }
+                parseEvent(type, data)?.let { trySendBlocking(it) }
             }
 
             override fun onClosed(eventSource: EventSource) {
@@ -65,7 +67,8 @@ class AiChatClient @Inject constructor(
             ) {
                 val msg = t?.message
                     ?: "连接失败（HTTP ${response?.code ?: "?"}）"
-                trySend(AiEvent.Error(msg))
+                android.util.Log.d("ChatFlow", "SSE onFailure: $msg")
+                trySendBlocking(AiEvent.Error(msg))
                 close()
             }
         }
@@ -73,7 +76,9 @@ class AiChatClient @Inject constructor(
         val source = EventSources.createFactory(okHttpClient)
             .newEventSource(request, listener)
         awaitClose { source.cancel() }
-    }
+        // 无限缓冲：SSE 事件绝不允许因收集端繁忙被 trySend 静默丢弃
+        // （默认 64 缓冲一旦打满，delta 甚至 done 事件会被丢，表现为回复内容无声消失）
+    }.buffer(capacity = kotlinx.coroutines.channels.Channel.UNLIMITED)
 
     private fun parseEvent(type: String?, data: String): AiEvent? {
         val obj: JsonObject = try {

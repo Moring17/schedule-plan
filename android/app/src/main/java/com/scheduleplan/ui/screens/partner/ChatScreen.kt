@@ -43,6 +43,9 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +76,16 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    // 打开页面默认定位到最新对话；新消息/流式追加时若在底部附近则跟随滚动
+    // 发送后无条件跳到底部（瞬时 scrollToItem，不用动画——多次动画滚动会互斥失败导致列表卡在原位）
+    var lastHandledScrollTick by remember { mutableStateOf(0) }
+    LaunchedEffect(state.scrollTick) {
+        if (state.scrollTick == lastHandledScrollTick) return@LaunchedEffect
+        lastHandledScrollTick = state.scrollTick
+        val total = listState.layoutInfo.totalItemsCount
+        if (total > 0) listState.scrollToItem(total - 1)
+    }
+
+    // 新消息/流式追加时若在底部附近则跟随（同样用瞬时跳转）
     LaunchedEffect(
         state.messages.size,
         state.streaming?.content?.length,
@@ -83,27 +95,22 @@ fun ChatScreen(
         val total = listState.layoutInfo.totalItemsCount
         if (total == 0) return@LaunchedEffect
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-        val nearBottom = lastVisible == -1 || lastVisible >= total - 2
+        val nearBottom = lastVisible == -1 || lastVisible >= total - 3
         if (nearBottom) {
-            listState.animateScrollToItem(total - 1)
+            listState.scrollToItem(total - 1)
         }
     }
 
-    // 刚发送消息：无条件滚到底部，让用户立刻看到自己的消息和后续回复
-    LaunchedEffect(state.scrollTick) {
-        if (state.scrollTick == 0) return@LaunchedEffect
-        val total = listState.layoutInfo.totalItemsCount
-        if (total > 0) {
-            listState.animateScrollToItem(total - 1)
-        }
-    }
-
-    // 断线自恢复：Partner 页可见期间每 15 秒探测一次后端，恢复后自动重连
+    // 断线自恢复 + 冻结自愈：每 15 秒探测一次后端；后端在线且页面可见时顺手重拉历史，
+    // 让「进程被系统冻结期间错过的回复」在下个周期自动补上，无需重启 App
     LaunchedEffect(Unit) {
         while (isActive) {
             delay(15_000)
             if (viewModel.backendHealthy()) {
                 viewModel.recoverConnection()
+                if (state.connection == ChatConnection.IDLE && state.error == null) {
+                    viewModel.loadHistory()
+                }
             }
         }
     }

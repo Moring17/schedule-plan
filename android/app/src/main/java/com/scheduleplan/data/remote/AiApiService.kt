@@ -85,6 +85,12 @@ interface AiApiService {
     @POST("ai/diary/hers")
     suspend fun postHerDiary(@Body body: Map<String, String>): Response<ApiResponse<Unit>>
 
+    @DELETE("ai/diary/hers/{id}")
+    suspend fun deleteHerDiary(@Path("id") id: Long): Response<ApiResponse<Unit>>
+
+    @DELETE("ai/diary/night/{id}")
+    suspend fun deleteNightNote(@Path("id") id: Long): Response<ApiResponse<Unit>>
+
     @POST("ai/diary/quotes")
     suspend fun postQuote(@Body body: Map<String, Any>): Response<ApiResponse<Unit>>
 

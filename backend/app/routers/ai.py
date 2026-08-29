@@ -593,6 +593,26 @@ async def add_quote(
     return success(message="已摘录")
 
 
+@router.delete("/diary/hers/{entry_id}")
+async def remove_her_diary(
+    entry_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await db.execute(delete(HerDiaryEntry).where(HerDiaryEntry.id == entry_id))
+    await db.commit()
+    return success(message="本子条目已删除")
+
+
+@router.delete("/diary/night/{note_id}")
+async def remove_night_note(
+    note_id: int,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    await db.execute(delete(NightNote).where(NightNote.id == note_id))
+    await db.commit()
+    return success(message="夜记已删除")
+
+
 @router.delete("/diary/quotes/{quote_id}")
 async def remove_quote(
     quote_id: int,

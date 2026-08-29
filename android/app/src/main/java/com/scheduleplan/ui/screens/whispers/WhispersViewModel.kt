@@ -58,28 +58,28 @@ class WhispersViewModel @Inject constructor(
 
     fun send() {
         val text = _uiState.value.input.trim()
-        if (text.isEmpty()) return
+        if (text.isEmpty() || _uiState.value.loading) return
         viewModelScope.launch {
-            runCatching {
-                repository.postWhisper("her", text)
-                repository.getWhispers()
-            }.onSuccess { list ->
-                _uiState.update { it.copy(whispers = list, input = "") }
-            }.onFailure { e ->
-                _uiState.update { it.copy(error = e.message) }
+            val list = repository.postWhisper("her", text)
+            _uiState.update { st ->
+                if (list != null) {
+                    st.copy(whispers = list, input = "", error = null)
+                } else {
+                    st.copy(error = "没发出去——网络不通，稍后再试")
+                }
             }
         }
     }
 
     fun delete(id: Long) {
         viewModelScope.launch {
-            runCatching {
-                repository.deleteWhisper(id)
-                repository.getWhispers()
-            }.onSuccess { list ->
-                _uiState.update { it.copy(whispers = list) }
-            }.onFailure { e ->
-                _uiState.update { it.copy(error = e.message) }
+            val list = repository.deleteWhisper(id)
+            _uiState.update { st ->
+                if (list != null) {
+                    st.copy(whispers = list, error = null)
+                } else {
+                    st.copy(error = "没删掉——网络不通，稍后再试")
+                }
             }
         }
     }

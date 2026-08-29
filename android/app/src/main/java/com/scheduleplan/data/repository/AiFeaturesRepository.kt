@@ -110,13 +110,29 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<WhisperItem>>() {}.type
     ) { unwrap(api.getWhispers()).orEmpty() }
 
-    suspend fun postWhisper(who: String, text: String) {
-        api.postWhisper(mapOf("who" to who, "text" to text))
+    /** 发一条悄悄话；成功后刷新缓存并返回最新列表，网络失败返回 null。 */
+    suspend fun postWhisper(who: String, text: String): List<WhisperItem>? = try {
+        unwrap(api.postWhisper(mapOf("who" to who, "text" to text)))
+        refreshWhispersIfPossible()
+    } catch (e: Exception) {
+        null
     }
 
-    suspend fun deleteWhisper(id: Long) {
-        api.deleteWhisper(id)
+    suspend fun deleteWhisper(id: Long): List<WhisperItem>? = try {
+        unwrap(api.deleteWhisper(id))
+        refreshWhispersIfPossible()
+    } catch (e: Exception) {
+        null
     }
+
+    private suspend fun refreshWhispersIfPossible(): List<WhisperItem>? =
+        try {
+            val list = unwrap(api.getWhispers()).orEmpty()
+            cacheList("whispers", list)
+            list
+        } catch (e: Exception) {
+            null
+        }
 
     suspend fun getCal(year: Int, month: Int): CalData = cacheOrFetchObject(
         "cal",
@@ -190,16 +206,81 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<QuoteItem>>() {}.type
     ) { unwrap(api.getDiaryQuotes()).orEmpty() }
 
-    suspend fun postHerDiary(text: String) {
-        api.postHerDiary(mapOf("text" to text))
+    /** 记一条到你的本子；成功后刷新缓存并返回最新列表，网络失败返回 null。 */
+    suspend fun postHerDiary(text: String): List<HerDiaryItem>? = try {
+        unwrap(api.postHerDiary(mapOf("text" to text)))
+        refreshHerDiaryIfPossible()
+    } catch (e: Exception) {
+        null
     }
 
-    suspend fun postQuote(quote: String, note: String?) {
-        api.postQuote(mapOf("quote" to quote, "note" to (note ?: "")))
+    suspend fun deleteHerDiary(id: Long): List<HerDiaryItem>? = try {
+        unwrap(api.deleteHerDiary(id))
+        refreshHerDiaryIfPossible()
+    } catch (e: Exception) {
+        null
     }
 
-    suspend fun deleteQuote(id: Long) {
-        api.deleteQuote(id)
+    suspend fun deleteNightNote(id: Long): List<NightNoteItem>? = try {
+        unwrap(api.deleteNightNote(id))
+        refreshNightNotesIfPossible()
+    } catch (e: Exception) {
+        null
+    }
+
+    suspend fun postQuote(quote: String, note: String?): List<QuoteItem>? = try {
+        unwrap(api.postQuote(mapOf("quote" to quote, "note" to (note ?: ""))))
+        refreshQuotesIfPossible()
+    } catch (e: Exception) {
+        null
+    }
+
+    suspend fun deleteQuote(id: Long): List<QuoteItem>? = try {
+        unwrap(api.deleteQuote(id))
+        refreshQuotesIfPossible()
+    } catch (e: Exception) {
+        null
+    }
+
+    /**
+     * 变更后的列表回读：成功时返回最新数据并更新缓存；失败时返回 null
+     * （而不是把空列表写进缓存、把界面清空）。
+     */
+    private suspend fun refreshHerDiaryIfPossible(): List<HerDiaryItem>? =
+        try {
+            val list = unwrap(api.getDiaryHers()).orEmpty()
+            cacheList("diary_hers", list)
+            list
+        } catch (e: Exception) {
+            null
+        }
+
+    private suspend fun refreshNightNotesIfPossible(): List<NightNoteItem>? =
+        try {
+            val list = unwrap(api.getDiaryNight()).orEmpty()
+            cacheList("diary_night", list)
+            list
+        } catch (e: Exception) {
+            null
+        }
+
+    private suspend fun refreshQuotesIfPossible(): List<QuoteItem>? =
+        try {
+            val list = unwrap(api.getDiaryQuotes()).orEmpty()
+            cacheList("diary_quotes", list)
+            list
+        } catch (e: Exception) {
+            null
+        }
+
+    private suspend fun <T> cacheList(key: String, data: List<T>) {
+        aiCacheDao.upsert(
+            AiCacheEntity(
+                key = key,
+                json = gson.toJson(data),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     suspend fun getMemories(): List<MemoryItemDto> = cacheOrFetchList(

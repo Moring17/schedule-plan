@@ -21,9 +21,14 @@ data class DiaryUiState(
     val hers: List<HerDiaryItem> = emptyList(),
     val nights: List<NightNoteItem> = emptyList(),
     val quotes: List<QuoteItem> = emptyList(),
-    val input: String = "",
+    val inputHers: String = "",
+    val inputQuote: String = "",
+    val initialized: Boolean = false,
+    val busy: Boolean = false,
     val error: String? = null
-)
+) {
+    val loading: Boolean get() = !initialized
+}
 
 private data class DiaryAllData(
     val stories: List<DiaryStoryItem>,
@@ -46,19 +51,22 @@ class DiaryViewModel @Inject constructor(
 
     fun loadAll() {
         viewModelScope.launch {
+            // 缓存优先：本地有就先显示，再后台刷新
             runCatching {
-                val stories = repository.getDiaryStories()
-                val hers = repository.getHerDiary()
-                val nights = repository.getNightNotes()
-                val quotes = repository.getQuotes()
-                DiaryAllData(stories, hers, nights, quotes)
+                DiaryAllData(
+                    repository.getDiaryStories(),
+                    repository.getHerDiary(),
+                    repository.getNightNotes(),
+                    repository.getQuotes()
+                )
             }.onSuccess { d ->
                 _uiState.update {
                     it.copy(
                         stories = d.stories,
                         hers = d.hers,
                         nights = d.nights,
-                        quotes = d.quotes
+                        quotes = d.quotes,
+                        initialized = true
                     )
                 }
             }
@@ -70,84 +78,132 @@ class DiaryViewModel @Inject constructor(
     private fun refreshAll() {
         viewModelScope.launch {
             runCatching { repository.refreshDiaryStories() }
-                .onSuccess { list -> _uiState.update { it.copy(stories = list, error = null) } }
+                .onSuccess { list -> _uiState.update { it.copy(stories = list, initialized = true) } }
                 .onFailure { e ->
                     _uiState.update { st ->
-                        if (st.stories.isEmpty()) st.copy(error = e.message) else st
+                        if (st.stories.isEmpty()) st.copy(initialized = true, error = e.message) else st
                     }
                 }
         }
         viewModelScope.launch {
             runCatching { repository.refreshHerDiary() }
-                .onSuccess { list -> _uiState.update { it.copy(hers = list, error = null) } }
+                .onSuccess { list -> _uiState.update { it.copy(hers = list, initialized = true) } }
                 .onFailure { e ->
                     _uiState.update { st ->
-                        if (st.hers.isEmpty()) st.copy(error = e.message) else st
+                        if (st.hers.isEmpty()) st.copy(initialized = true, error = e.message) else st
                     }
                 }
         }
         viewModelScope.launch {
             runCatching { repository.refreshNightNotes() }
-                .onSuccess { list -> _uiState.update { it.copy(nights = list, error = null) } }
+                .onSuccess { list -> _uiState.update { it.copy(nights = list, initialized = true) } }
                 .onFailure { e ->
                     _uiState.update { st ->
-                        if (st.nights.isEmpty()) st.copy(error = e.message) else st
+                        if (st.nights.isEmpty()) st.copy(initialized = true, error = e.message) else st
                     }
                 }
         }
         viewModelScope.launch {
             runCatching { repository.refreshQuotes() }
-                .onSuccess { list -> _uiState.update { it.copy(quotes = list, error = null) } }
+                .onSuccess { list -> _uiState.update { it.copy(quotes = list, initialized = true) } }
                 .onFailure { e ->
                     _uiState.update { st ->
-                        if (st.quotes.isEmpty()) st.copy(error = e.message) else st
+                        if (st.quotes.isEmpty()) st.copy(initialized = true, error = e.message) else st
                     }
                 }
         }
     }
 
     fun switchView(view: String) {
-        _uiState.update { it.copy(view = view, input = "") }
+        _uiState.update { it.copy(view = view) }
     }
 
-    fun onInputChange(text: String) {
-        _uiState.update { it.copy(input = text) }
+    fun onHersInput(text: String) {
+        _uiState.update { it.copy(inputHers = text) }
+    }
+
+    fun onQuoteInput(text: String) {
+        _uiState.update { it.copy(inputQuote = text) }
+    }
+
+    fun dismissError() {
+        _uiState.update { it.copy(error = null) }
     }
 
     fun addHerDiary() {
-        val text = _uiState.value.input.trim()
-        if (text.isEmpty()) return
+        val text = _uiState.value.inputHers.trim()
+        if (text.isEmpty() || _uiState.value.busy) return
         viewModelScope.launch {
-            runCatching {
-                repository.postHerDiary(text)
-                repository.getHerDiary()
-            }.onSuccess { list ->
-                _uiState.update { it.copy(hers = list, input = "") }
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            _uiState.update { it.copy(busy = true) }
+            val list = repository.postHerDiary(text)
+            _uiState.update { st ->
+                if (list != null) {
+                    st.copy(hers = list, inputHers = "", busy = false, error = null)
+                } else {
+                    st.copy(busy = false, error = "没记上——网络不通，稍后再试")
+                }
+            }
         }
     }
 
     fun addQuote() {
-        val text = _uiState.value.input.trim()
-        if (text.isEmpty()) return
+        val text = _uiState.value.inputQuote.trim()
+        if (text.isEmpty() || _uiState.value.busy) return
         viewModelScope.launch {
-            runCatching {
-                repository.postQuote(text, null)
-                repository.getQuotes()
-            }.onSuccess { list ->
-                _uiState.update { it.copy(quotes = list, input = "") }
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            _uiState.update { it.copy(busy = true) }
+            val list = repository.postQuote(text, null)
+            _uiState.update { st ->
+                if (list != null) {
+                    st.copy(quotes = list, inputQuote = "", busy = false, error = null)
+                } else {
+                    st.copy(busy = false, error = "没摘上——网络不通，稍后再试")
+                }
+            }
+        }
+    }
+
+    fun deleteHerDiary(id: Long) {
+        if (_uiState.value.busy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busy = true) }
+            val list = repository.deleteHerDiary(id)
+            _uiState.update { st ->
+                if (list != null) {
+                    st.copy(hers = list, busy = false, error = null)
+                } else {
+                    st.copy(busy = false, error = "没删掉——网络不通，稍后再试")
+                }
+            }
+        }
+    }
+
+    fun deleteNightNote(id: Long) {
+        if (_uiState.value.busy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(busy = true) }
+            val list = repository.deleteNightNote(id)
+            _uiState.update { st ->
+                if (list != null) {
+                    st.copy(nights = list, busy = false, error = null)
+                } else {
+                    st.copy(busy = false, error = "没删掉——网络不通，稍后再试")
+                }
+            }
         }
     }
 
     fun deleteQuote(id: Long) {
+        if (_uiState.value.busy) return
         viewModelScope.launch {
-            runCatching {
-                repository.deleteQuote(id)
-                repository.getQuotes()
-            }.onSuccess { list ->
-                _uiState.update { it.copy(quotes = list) }
-            }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
+            _uiState.update { it.copy(busy = true) }
+            val list = repository.deleteQuote(id)
+            _uiState.update { st ->
+                if (list != null) {
+                    st.copy(quotes = list, busy = false, error = null)
+                } else {
+                    st.copy(busy = false, error = "没删掉——网络不通，稍后再试")
+                }
+            }
         }
     }
 }

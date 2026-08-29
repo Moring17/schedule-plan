@@ -136,7 +136,8 @@ def test_diary_roundtrip(client: TestClient) -> None:
     r = client.post("/api/v1/ai/diary/quotes", json={"quote": "测试摘录", "note": "备注"})
     assert r.status_code == 200
     r = client.get("/api/v1/ai/diary", params={"view": "hers"})
-    assert any(h["text"] == "测试本子" for h in r.json()["data"])
+    hers = next((h for h in r.json()["data"] if h["text"] == "测试本子"), None)
+    assert hers is not None
     r = client.get("/api/v1/ai/diary", params={"view": "quotes"})
     quote = next(
         (q for q in r.json()["data"] if q["quote"] == "测试摘录"), None
@@ -144,6 +145,46 @@ def test_diary_roundtrip(client: TestClient) -> None:
     assert quote is not None
     r = client.delete(f"/api/v1/ai/diary/quotes/{quote['id']}")
     assert r.status_code == 200
+    r = client.delete(f"/api/v1/ai/diary/hers/{hers['id']}")
+    assert r.status_code == 200
+    r = client.get("/api/v1/ai/diary", params={"view": "hers"})
+    assert all(h["id"] != hers["id"] for h in r.json()["data"])
+
+
+def test_diary_night_delete(client: TestClient) -> None:
+    """夜记无创建接口（由心跳产出），用同步 pymysql 造一条再走删除。"""
+    import datetime
+
+    import pymysql
+
+    from app.config import get_settings
+
+    s = get_settings()
+    conn = pymysql.connect(
+        host=s.MYSQL_HOST,
+        port=s.MYSQL_PORT,
+        user=s.MYSQL_USER,
+        password=s.MYSQL_PASSWORD,
+        database=s.MYSQL_DATABASE,
+        connect_timeout=3,
+    )
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO night_notes (date, time, content) VALUES (%s, %s, %s)",
+                (datetime.date.today().isoformat(), "23:59", "测试夜记"),
+            )
+        conn.commit()
+        note_id = cur.lastrowid
+    finally:
+        conn.close()
+
+    r = client.get("/api/v1/ai/diary", params={"view": "night"})
+    assert any(n["id"] == note_id for n in r.json()["data"])
+    r = client.delete(f"/api/v1/ai/diary/night/{note_id}")
+    assert r.status_code == 200
+    r = client.get("/api/v1/ai/diary", params={"view": "night"})
+    assert all(n["id"] != note_id for n in r.json()["data"])
 
 
 def test_heartbeat_status_and_switch(client: TestClient) -> None:

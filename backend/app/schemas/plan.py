@@ -22,7 +22,7 @@ class PlanBase(BaseModel):
 
 
 class PlanCreate(PlanBase):
-    pass
+    source: str | None = Field(default=None, pattern="^(user|ai)$")
 
 
 class PlanUpdate(BaseModel):

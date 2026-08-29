@@ -84,6 +84,7 @@ async def create_plan(db: AsyncSession, data: PlanCreate) -> Plan:
         priority=data.priority,
         status=data.status,
         sort_order=data.sort_order,
+        source=data.source or "user",
     )
     if data.tag_ids:
         tags = await _load_tags(db, data.tag_ids)

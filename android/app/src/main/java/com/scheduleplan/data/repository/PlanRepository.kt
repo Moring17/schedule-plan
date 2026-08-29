@@ -43,7 +43,8 @@ class PlanRepository @Inject constructor(
     private val tagDao: TagDao,
     private val syncMetadataDao: SyncMetadataDao,
     private val pendingSyncDao: PendingSyncDao,
-    private val apiService: ApiService
+    private val apiService: ApiService,
+    private val syncScheduler: com.scheduleplan.data.sync.SyncScheduler
 ) {
 
     private val syncMutex = Mutex()
@@ -290,6 +291,10 @@ class PlanRepository @Inject constructor(
                 }
             }
         }
+        // 还有积压说明刚才没推完（离线/断网）：挂网络约束的一次性任务，联网即补推
+        if (pendingSyncDao.getAll().isNotEmpty()) {
+            syncScheduler.requestSyncOnce()
+        }
     }
 
     private suspend fun pushPlanPending(pending: PendingSyncEntity) {
@@ -389,7 +394,8 @@ class PlanRepository @Inject constructor(
             endTime = endTime?.let { toIsoString(it) },
             priority = priorityToServer(priority),
             status = statusToServer(status),
-            tagIds = tagServerIds
+            tagIds = tagServerIds,
+            source = source
         )
     }
 

@@ -74,8 +74,24 @@ class SyncScheduler @Inject constructor(
         )
     }
 
+    /** 离线改动补推：有积压时挂一个带网络约束的一次性同步，网络恢复立刻跑。 */
+    fun requestSyncOnce() {
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(constraints)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            SYNC_ONCE_WORK_NAME,
+            ExistingWorkPolicy.KEEP,
+            request
+        )
+    }
+
     companion object {
         const val SYNC_WORK_NAME = "schedule_plan_periodic_sync"
+        const val SYNC_ONCE_WORK_NAME = "schedule_plan_sync_once"
         const val REMINDER_WORK_NAME = "schedule_plan_periodic_reminder"
         const val REMINDER_ONCE_WORK_NAME = "schedule_plan_reminder_once"
         const val DAILY_REMINDER_WORK_NAME = "schedule_plan_daily_reminder"

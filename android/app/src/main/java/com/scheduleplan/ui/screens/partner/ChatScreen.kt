@@ -74,12 +74,26 @@ fun ChatScreen(
     val listState = rememberLazyListState()
 
     // 打开页面默认定位到最新对话；新消息/流式追加时若在底部附近则跟随滚动
-    LaunchedEffect(state.messages.size, state.streaming?.content?.length) {
+    LaunchedEffect(
+        state.messages.size,
+        state.streaming?.content?.length,
+        state.connection,
+        state.toolStatus
+    ) {
         val total = listState.layoutInfo.totalItemsCount
         if (total == 0) return@LaunchedEffect
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
         val nearBottom = lastVisible == -1 || lastVisible >= total - 2
         if (nearBottom) {
+            listState.animateScrollToItem(total - 1)
+        }
+    }
+
+    // 刚发送消息：无条件滚到底部，让用户立刻看到自己的消息和后续回复
+    LaunchedEffect(state.scrollTick) {
+        if (state.scrollTick == 0) return@LaunchedEffect
+        val total = listState.layoutInfo.totalItemsCount
+        if (total > 0) {
             listState.animateScrollToItem(total - 1)
         }
     }
@@ -159,6 +173,12 @@ fun ChatScreen(
                 }
                 state.streaming?.let { streaming ->
                     item(key = "streaming") { MessageBubble(streaming) }
+                }
+                if (state.connection == ChatConnection.STREAMING &&
+                    state.streaming == null &&
+                    state.toolStatus == null
+                ) {
+                    item(key = "waiting") { WaitingBubble(state.direct) }
                 }
                 state.toolStatus?.let { status ->
                     item(key = "tool") { ToolStatusRow(status) }
@@ -330,6 +350,28 @@ private fun ToolStatusRow(status: String) {
         Spacer(Modifier.width(8.dp))
         Text(
             text = status,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** 已发送、还没等到第一个字时的等待提示（离线直连握手较慢，给用户确定性）。 */
+@Composable
+private fun WaitingBubble(direct: Boolean) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CircularProgressIndicator(
+            modifier = Modifier.size(14.dp),
+            strokeWidth = 2.dp
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (direct) "离线直连中，正在叫醒远端模型…" else "正在思考…",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

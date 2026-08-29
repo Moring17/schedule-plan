@@ -38,10 +38,10 @@ class DirectTools @Inject constructor(
                     "parameters" to mapOf(
                         "type" to "object",
                         "properties" to mapOf(
-                            "title" to mapOf("type" to "string", "description" to "计划标题，简短"),
+                            "title" to mapOf("type" to "string", "description" to "计划标题，简短，不要把时间写进标题"),
                             "start_time" to mapOf(
                                 "type" to "string",
-                                "description" to "开始时间，格式 YYYY-MM-DD HH:MM；用户没提时间就省略"
+                                "description" to "开始时间，格式 YYYY-MM-DD HH:MM；用户提到了时间就必须填"
                             ),
                             "priority" to mapOf(
                                 "type" to "string",
@@ -50,6 +50,24 @@ class DirectTools @Inject constructor(
                             )
                         ),
                         "required" to listOf("title")
+                    )
+                )
+            ),
+            mapOf(
+                "type" to "function",
+                "function" to mapOf(
+                    "name" to "update_plan_time",
+                    "description" to "修改一条计划的时间（先用 list_plans 拿 plan_id）",
+                    "parameters" to mapOf(
+                        "type" to "object",
+                        "properties" to mapOf(
+                            "plan_id" to mapOf("type" to "integer", "description" to "list_plans 返回的本地 id"),
+                            "start_time" to mapOf(
+                                "type" to "string",
+                                "description" to "新时间，格式 YYYY-MM-DD HH:MM"
+                            )
+                        ),
+                        "required" to listOf("plan_id", "start_time")
                     )
                 )
             ),
@@ -77,6 +95,7 @@ class DirectTools @Inject constructor(
             "list_plans" -> listPlans()
             "create_plan" -> createPlan(args)
             "complete_plan" -> completePlan(args)
+            "update_plan_time" -> updatePlanTime(args)
             else -> false to "未知工具：$name"
         }
     } catch (e: Exception) {
@@ -94,7 +113,12 @@ class DirectTools @Inject constructor(
     private suspend fun createPlan(args: Map<String, Any?>): Pair<Boolean, String> {
         val title = (args["title"] as? String)?.trim().orEmpty()
         if (title.isEmpty()) return false to "title 不能为空"
-        val startTime = (args["start_time"] as? String)?.let { parseDateTime(it) }
+        val rawTime = args["start_time"] as? String
+        val startTime = rawTime?.let { parseDateTime(it) }
+        if (rawTime != null && startTime == null) {
+            // 解析失败要让模型看见，促使它按正确格式重试，而不是静默丢时间
+            return false to "start_time「$rawTime」无法解析，请用 YYYY-MM-DD HH:MM（今天日期见系统提示）重试"
+        }
         val priority = when (args["priority"] as? String) {
             "high" -> Priority.HIGH
             "low" -> Priority.LOW
@@ -103,7 +127,19 @@ class DirectTools @Inject constructor(
         val id = planRepository.createPlan(
             Plan(title = title, startTime = startTime, priority = priority, source = "ai")
         )
-        return true to "已记下计划：$title" + (startTime?.let { "（${it.format(FMT)}）" } ?: "")
+        return true to "已记下计划：$title" + (startTime?.let { "（${it.format(FMT)}）" } ?: "（无固定时间）")
+    }
+
+    private suspend fun updatePlanTime(args: Map<String, Any?>): Pair<Boolean, String> {
+        val planId = (args["plan_id"] as? Number)?.toLong()
+            ?: return false to "需要 plan_id（用 list_plans 查看）"
+        val rawTime = args["start_time"] as? String
+        val startTime = rawTime?.let { parseDateTime(it) }
+            ?: return false to "start_time 缺失或无法解析，请用 YYYY-MM-DD HH:MM"
+        val plan = planRepository.getPlanById(planId)
+            ?: return false to "没找到计划 #$planId"
+        planRepository.updatePlan(plan.copy(startTime = startTime))
+        return true to "已把「${plan.title}」改到 ${startTime.format(FMT)}。"
     }
 
     private suspend fun completePlan(args: Map<String, Any?>): Pair<Boolean, String> {

@@ -89,7 +89,8 @@ class ChatViewModel @Inject constructor(
                 streaming = null,
                 toolStatus = null,
                 error = null,
-                connection = ChatConnection.STREAMING
+                connection = ChatConnection.STREAMING,
+                scrollTick = it.scrollTick + 1
             )
         }
         sendJob = viewModelScope.launch {

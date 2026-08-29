@@ -20,5 +20,7 @@ data class ChatUiState(
     val connection: ChatConnection = ChatConnection.IDLE,
     val direct: Boolean = false,
     val error: String? = null,
-    val input: String = ""
+    val input: String = "",
+    /** 每次发送 +1，聊天页据此强制滚到底部（发消息后让用户立刻看到自己的话）。 */
+    val scrollTick: Int = 0
 )

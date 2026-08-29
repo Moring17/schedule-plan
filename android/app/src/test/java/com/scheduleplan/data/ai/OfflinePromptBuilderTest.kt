@@ -42,8 +42,9 @@ class OfflinePromptBuilderTest {
             persona = "p", rules = "r", profile = null,
             memories = emptyList(), whispers = emptyList(), plans = emptyList(), today = "08-29"
         )
-        assertTrue(prompt.contains("只有三个计划工具可用"))
+        assertTrue(prompt.contains("只有四个计划工具可用"))
         assertTrue(prompt.contains("list_plans"))
+        assertTrue(prompt.contains("update_plan_time"))
         assertTrue(prompt.contains("今天日期：08-29"))
         assertTrue(prompt.contains("其余工具都不可用"))
         assertFalse(prompt.contains("【关于你】"))

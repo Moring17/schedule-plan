@@ -24,7 +24,7 @@ object OfflinePromptRenderer {
 
     private fun offlineNotice(today: String): String =
         "\n\n## 离线模式\n" +
-            "- 你只有三个计划工具可用：list_plans（查今明计划）、create_plan（记计划）、complete_plan（完成计划）。\n" +
+            "- 你只有四个计划工具可用：list_plans（查今明计划）、create_plan（记计划，用户提到时间就必须填 start_time）、complete_plan（完成计划）、update_plan_time（改时间）。\n" +
             "- 其余工具都不可用：日历、心情、日记、悄悄话、记忆、心跳等操作现在做不了，用户要记就请他稍后再说，如实说明。\n" +
             "- 今天日期：$today。用户说「明天/后天」时据此换算成 YYYY-MM-DD 再填 start_time。\n" +
             "- 除工具限制外正常对话：人设、记忆、关于他、下面的生活数据照常生效。"

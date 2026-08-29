@@ -163,7 +163,7 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setDirectEnabled
                         )
                         PageHint(
-                            "直连时只有本地计划工具（查/记/完成计划，联网后自动同步），其余能力降级；" +
+                            "直连时只有本地计划工具（查/记/完成/改时间，联网后自动同步），其余能力降级；" +
                                 "AI 用手机缓存里的：人设、关于你、记忆、最近对话、今明计划。Key 只存在这台手机上。"
                         )
                         OutlinedTextField(

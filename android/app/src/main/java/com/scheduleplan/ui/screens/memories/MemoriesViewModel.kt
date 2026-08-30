@@ -130,12 +130,18 @@ class MemoriesViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
                 val card = CharacterCardParser.parse(fileName, bytes)
-                CharacterCardParser.toPersonaText(card) to card.name
+                // 与当前人设融合：角色卡在前、原人设降级保留，冲突处用户润色后保存
+                val text = CharacterCardParser.mergeWithExisting(card, _uiState.value.persona)
+                text to card.name
             }
             withContext(Dispatchers.Main) {
                 result.onSuccess { (text, name) ->
                     _uiState.update {
-                        it.copy(persona = text, personaDirty = true, error = "已导入角色卡「$name」，确认无误后点保存人设")
+                        it.copy(
+                            persona = text,
+                            personaDirty = true,
+                            error = "已导入角色卡「$name」并与原人设合并为草稿：请检查「关于用户与既定背景」段与角色设定有无冲突，润色后点保存人设"
+                        )
                     }
                 }.onFailure { e ->
                     _uiState.update { it.copy(error = e.message ?: "角色卡解析失败") }

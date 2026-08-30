@@ -112,6 +112,40 @@ class CharacterCardParserTest {
     }
 
     @Test
+    fun `mes example section included when present`() {
+        val json = """{"name":"示例卡","mes_example":"<START>\n{{user}}: 你好\n{{char}}: 嗯。"}"""
+        val png = png(textChunk("chara", b64(json)), chunk("IEND", ByteArray(0)))
+        val persona = CharacterCardParser.toPersonaText(CharacterCardParser.parse("card.png", png))
+        assertTrue(persona.contains("## 对话风格示例"))
+        assertTrue(persona.contains("{{char}}: 嗯。"))
+    }
+
+    @Test
+    fun `merge keeps original persona below card`() {
+        val card = CharacterCardParser.parse(
+            "card.json",
+            """{"name":"小棠","description":"猫娘","first_mes":"喵。"}""".toByteArray()
+        )
+        val existing = "# 阿澈\n他是住户家里的 AI 伴侣。\n## 说话方式\n- 简短直接"
+        val merged = CharacterCardParser.mergeWithExisting(card, existing)
+        assertTrue(merged.startsWith("# 小棠"))
+        assertTrue(merged.contains("## 关于用户与既定背景（原人设）"))
+        // 原一级标题降级为二级
+        assertTrue(merged.contains("## 阿澈"))
+        assertTrue(merged.contains("他是住户家里的 AI 伴侣。"))
+        assertTrue(merged.contains("## 说话方式"))
+        // 角色卡在前、原人设在后
+        assertTrue(merged.indexOf("猫娘") < merged.indexOf("阿澈"))
+    }
+
+    @Test
+    fun `merge with blank existing equals card only`() {
+        val card = CharacterCardParser.parse("card.json", """{"name":"空白","description":"d"}""".toByteArray())
+        val merged = CharacterCardParser.mergeWithExisting(card, "  \n ")
+        assertEquals(CharacterCardParser.toPersonaText(card), merged)
+    }
+
+    @Test
     fun `non png bytes rejected with friendly message`() {
         try {
             CharacterCardParser.parse("card.png", "hello".toByteArray())

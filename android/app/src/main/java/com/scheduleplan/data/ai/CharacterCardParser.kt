@@ -21,7 +21,8 @@ object CharacterCardParser {
         val personality: String,
         val scenario: String,
         val systemPrompt: String,
-        val firstMes: String
+        val firstMes: String,
+        val mesExample: String = ""
     )
 
     /** 解析失败抛 IllegalStateException，message 可直接给用户看。 */
@@ -92,7 +93,8 @@ object CharacterCardParser {
             personality = data.optString("personality").trim(),
             scenario = data.optString("scenario").trim(),
             systemPrompt = data.optString("system_prompt").trim(),
-            firstMes = data.optString("first_mes").trim()
+            firstMes = data.optString("first_mes").trim(),
+            mesExample = data.optString("mes_example").trim()
         )
     }
 
@@ -120,9 +122,33 @@ object CharacterCardParser {
             append("\n## 开场风格参考（不必照念）\n")
             append(card.firstMes.take(MAX_FIELD / 2)).append('\n')
         }
+        if (card.mesExample.isNotBlank()) {
+            append("\n## 对话风格示例（不必照念）\n")
+            append(card.mesExample.take(MAX_FIELD / 2)).append('\n')
+        }
     }.trim()
 
+    /** 卡片内容与既有人设的融合草稿：角色卡在前定义「我是谁」，原人设整体降级为
+     *  「关于用户与既定背景」保留在后面——既有的关系/约定不丢，冲突处由用户润色定稿。 */
+    fun mergeWithExisting(card: CharacterCard, existing: String): String {
+        val cardPart = toPersonaText(card)
+        val old = existing.trim()
+        if (old.isBlank()) return cardPart
+        // 原人设里的一级标题整体降一级，避免与卡片主标题平级冲突
+        val demoted = old.lines().joinToString("\n") { line ->
+            if (line.startsWith("# ")) "## ${line.drop(2)}" else line
+        }
+        return buildString {
+            append(cardPart)
+            append("\n\n## 关于用户与既定背景（原人设）\n")
+            append(demoted.take(MAX_EXISTING))
+        }.trim()
+    }
+
     private const val MAX_FIELD = 4000
+
+    /** 融合时原人设的保留上限：现有 persona 远小于此值，仅防异常超长撑爆上下文。 */
+    private const val MAX_EXISTING = 8000
 
     private fun readInt32(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset].toInt() and 0xFF) shl 24) or

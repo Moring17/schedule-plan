@@ -428,6 +428,7 @@ sleep 记录（总时长）              → daily_records.sleep_hours
 ### 11.3 SillyTavern 角色卡导入（记忆页 → 关于他）
 - 支持 PNG 内嵌卡（tEXt `chara`/`ccv3`，base64）与直接 JSON 文件；V1/V2/V3 规格兼容（`data/ai/CharacterCardParser.kt`）。
 - 解析 name/description/personality/scenario/system_prompt/first_mes → 生成人设 Markdown 填入编辑框并标脏（不自动保存），用户润色后走既有「保存人设」PUT 流程；字段按 4000 字符截断保护上下文。
+- 【2026-08-30 补充】签名一字节修复（排障 4.38）后真卡可导；导入改为与既有人设**融合**：角色卡内容在前（新增解析 mes_example 对话风格示例），原人设整体保留在「## 关于用户与既定背景（原人设）」段、一级标题自动降为二级，用户检查冲突润色后保存——既有的关系/约定不因导卡丢失。
 
 ### 11.4 验证状态
 - `assembleDebug` 通过；`testDebugUnitTest` 全绿（新增健康段渲染用例：新鲜数据注入 / 旧于 3 天不注入）。

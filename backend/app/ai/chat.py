@@ -1,7 +1,9 @@
 """AI 伴侣对话编排：上下文组装 → LLM 流式 → 工具循环 → 持久化。"""
 
+import datetime
 import json
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,7 +15,27 @@ from app.ai.llm import LLMClient, LLMError
 from app.ai.tools import TOOL_SPECS, execute_tool
 
 SESSION_ID = "home"
-MAX_HISTORY = 20
+MAX_HISTORY = 15
+_USAGE_LOG = Path(__file__).resolve().parents[2] / "logs" / "usage.log"
+
+
+def _log_usage(session_id: str, usage: dict[str, Any]) -> None:
+    """把每次调用的真实 token 用量追加到 logs/usage.log（成本观测用）。"""
+    try:
+        detail = usage.get("prompt_tokens_details") or {}
+        comp_detail = usage.get("completion_tokens_details") or {}
+        line = (
+            f"{datetime.datetime.now().isoformat(timespec='seconds')} "
+            f"session={session_id} "
+            f"prompt={usage.get('prompt_tokens')}"
+            f" cached={detail.get('cached_tokens')}"
+            f" completion={usage.get('completion_tokens')}"
+            f" reasoning={comp_detail.get('reasoning_tokens')}\n"
+        )
+        _USAGE_LOG.parent.mkdir(parents=True, exist_ok=True)
+        _USAGE_LOG.open("a", encoding="utf-8").write(line)
+    except OSError:
+        pass
 
 
 def _sse_event(kind: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -48,6 +70,7 @@ async def run_chat(
         max_rounds = get_settings().AI_MAX_TOOL_ROUNDS
         final_content = ""
         final_thinking = ""
+        last_usage: dict[str, Any] | None = None
 
         for _round in range(max_rounds):
             content_parts: list[str] = []
@@ -71,6 +94,8 @@ async def run_chat(
                     if event["name"]:
                         slot["name"] += event["name"]
                     slot["arguments"] += event["arguments"]
+                elif kind == "usage":
+                    last_usage = event["usage"]
                 elif kind == "finish":
                     finish_reason = event["finish_reason"]
 
@@ -84,20 +109,22 @@ async def run_chat(
                 break
 
             # 组装 assistant 消息（含工具调用）与 tool 结果
-            messages.append(
-                {
-                    "role": "assistant",
-                    "content": content or None,
-                    "tool_calls": [
-                        {
-                            "id": c["id"],
-                            "type": "function",
-                            "function": {"name": c["name"], "arguments": c["arguments"] or "{}"},
-                        }
-                        for c in calls
-                    ],
-                }
-            )
+            # 思考模式下带工具续轮应回传 reasoning_content（DeepSeek API 文档要求）
+            assistant_msg: dict[str, Any] = {
+                "role": "assistant",
+                "content": content or None,
+                "tool_calls": [
+                    {
+                        "id": c["id"],
+                        "type": "function",
+                        "function": {"name": c["name"], "arguments": c["arguments"] or "{}"},
+                    }
+                    for c in calls
+                ],
+            }
+            if thinking:
+                assistant_msg["reasoning_content"] = thinking
+            messages.append(assistant_msg)
             for c in calls:
                 try:
                     args = json.loads(c["arguments"] or "{}")
@@ -134,7 +161,11 @@ async def run_chat(
         db.add(assistant)
         await db.commit()
         await db.refresh(assistant)
-        yield _sse_event("done", {"message_id": assistant.id})
+        if last_usage:
+            _log_usage(session_id, last_usage)
+            yield _sse_event("done", {"message_id": assistant.id, "usage": last_usage})
+        else:
+            yield _sse_event("done", {"message_id": assistant.id})
     except LLMError as exc:
         yield _sse_event("error", {"message": str(exc)})
     except Exception as exc:  # 兜底：不让对话把服务带崩

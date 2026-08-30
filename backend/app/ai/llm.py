@@ -94,6 +94,14 @@ class LLMClient:
         }
         if tools:
             body["tools"] = tools
+        # 思考档位（DeepSeek v4：默认 enabled+high，思维链按输出计价，是成本大头）
+        effort = (get_settings().AI_REASONING_EFFORT or "").strip().lower()
+        if effort == "disabled":
+            body["thinking"] = {"type": "disabled"}
+        elif effort in {"low", "medium", "high", "xhigh", "max"}:
+            body["reasoning_effort"] = effort
+        # 让最后一个 chunk 携带 usage（含缓存命中 / 思维链 token 明细），供成本观测
+        body["stream_options"] = {"include_usage": True}
 
         url = f"{self.base_url}/chat/completions"
         timeout = httpx.Timeout(120.0, connect=10.0)
@@ -112,6 +120,8 @@ class LLMClient:
                         chunk = json.loads(payload)
                     except json.JSONDecodeError:
                         continue
+                    if chunk.get("usage"):
+                        yield {"kind": "usage", "usage": chunk["usage"]}
                     choices = chunk.get("choices") or []
                     if not choices:
                         continue

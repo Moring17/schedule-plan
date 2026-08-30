@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     AI_TEMPERATURE: float = 0.7
     AI_MAX_TOOL_ROUNDS: int = 8
     AI_CONTEXT_TOKEN_BUDGET: int = 16000
+    # 思考强度：low 实际降档（v4-flash 的 medium/high/xhigh 都映射为 high），
+    # disabled 整体关闭，空串走 API 默认（enabled + high，最贵）。
+    # 思维链按输出价计费，是单条对话成本的大头。
+    AI_REASONING_EFFORT: str = "low"
 
     # 服务器主动推送（ntfy 起步，后续小米推送 / FCM）
     PUSH_PROVIDER: str = "none"  # none | ntfy | mipush | fcm

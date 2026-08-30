@@ -147,7 +147,7 @@ async def _health_block(db: AsyncSession, today: date) -> str:
     )
 
 
-async def _history_messages(db: AsyncSession, session_id: str, limit: int = 20) -> list[dict]:
+async def _history_messages(db: AsyncSession, session_id: str, limit: int = 15) -> list[dict]:
     rows = (
         await db.execute(
             select(AiMessage)

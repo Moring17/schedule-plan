@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.chat import run_chat
-from app.ai.context import load_persona_base
+from app.ai.context import load_persona
 from app.ai.heartbeat import (
     heartbeat_state,
     run_heartbeat,
@@ -206,21 +206,9 @@ async def delete_memory(
     return success(message="记忆已删除")
 
 
-async def _load_persona(db: AsyncSession) -> str:
-    row = (
-        await db.execute(select(AiPersona).where(AiPersona.id == 1))
-    ).scalar_one_or_none()
-    if row is not None:
-        return row.content
-    base = load_persona_base()
-    db.add(AiPersona(id=1, content=base))
-    await db.commit()
-    return base
-
-
 @router.get("/persona")
 async def get_persona(db: AsyncSession = Depends(get_db)) -> dict:
-    return success(data={"content": await _load_persona(db)}, message="获取人设成功")
+    return success(data={"content": await load_persona(db)}, message="获取人设成功")
 
 
 @router.put("/persona")

@@ -189,6 +189,27 @@ def test_diary_night_delete(client: TestClient) -> None:
 
 def test_history_import_dedup(client: TestClient) -> None:
     """离线直连补录：首次全收，重传去重。"""
+    import pymysql
+
+    from app.config import get_settings
+
+    # 测试不幂等防护：清掉上次运行残留的同会话消息（去重会误判为重传）
+    s = get_settings()
+    conn = pymysql.connect(
+        host=s.MYSQL_HOST,
+        port=s.MYSQL_PORT,
+        user=s.MYSQL_USER,
+        password=s.MYSQL_PASSWORD,
+        database=s.MYSQL_DATABASE,
+        connect_timeout=3,
+    )
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ai_messages WHERE session_id = %s", ("test-import",))
+        conn.commit()
+    finally:
+        conn.close()
+
     payload = {
         "session_id": "test-import",
         "messages": [

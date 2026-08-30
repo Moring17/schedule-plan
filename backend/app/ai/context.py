@@ -10,6 +10,7 @@ from app.ai.memory import memory_block
 from app.config import get_settings
 from app.models.ai import (
     AiMessage,
+    AiPersona,
     AiSetting,
     CalEvent,
     CalMood,
@@ -27,6 +28,23 @@ _RULES_PATH = Path(__file__).parent / "rules.md"
 
 def load_persona_base() -> str:
     return _read_file(_PERSONA_PATH)
+
+
+async def load_persona(db: AsyncSession) -> str:
+    """人设以数据库为准（App 记忆页编辑保存处）；无记录时回退 persona.md 并落库种子。
+
+    修复（排障 4.39）：此前 build_system_prompt 只读 persona.md 文件，
+    App 端人设编辑（PUT /ai/persona 写 ai_persona 表）对在线对话从未生效。
+    """
+    row = (
+        await db.execute(select(AiPersona).where(AiPersona.id == 1))
+    ).scalar_one_or_none()
+    if row is not None:
+        return row.content
+    base = _read_file(_PERSONA_PATH)
+    db.add(AiPersona(id=1, content=base))
+    await db.commit()
+    return base
 
 
 def load_rules() -> str:
@@ -211,7 +229,7 @@ async def build_system_prompt(db: AsyncSession, session_id: str) -> str:
     """组装系统提示：persona + 规矩 + 记忆 + 生活数据 + 摘要。"""
     today = date.today()
     blocks = [
-        load_persona_base(),
+        await load_persona(db),
         load_rules(),
         await _user_profile_block(db),
         await memory_block(db, limit=8),

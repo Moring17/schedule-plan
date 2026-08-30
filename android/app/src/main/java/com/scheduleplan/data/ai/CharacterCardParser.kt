@@ -1,7 +1,7 @@
 package com.scheduleplan.data.ai
 
-import android.util.Base64
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 import org.json.JSONObject
 
 /**
@@ -35,10 +35,12 @@ object CharacterCardParser {
         return parseJson(json)
     }
 
-    /** PNG → 找 tEXt 里的 chara/ccv3 → base64 解码出 JSON 字符串。 */
+    /** PNG → 找 tEXt 里的 chara/ccv3 → base64 解码出 JSON 字符串。
+     *  注意：签名第二字节必须是 0x50（'P'）——曾写成 0x54（'T'）导致所有真 PNG
+     *  校验失败、导入必然报错（排障 4.38），已有单测守护。 */
     internal fun extractFromPng(bytes: ByteArray): String? {
         val signature = byteArrayOf(
-            0x89.toByte(), 0x54, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A
         )
         if (bytes.size < 8 || !bytes.copyOfRange(0, 8).contentEquals(signature)) return null
 
@@ -72,7 +74,8 @@ object CharacterCardParser {
         // V3 优先（字段更全），回退 V1/V2
         val payload = ccv3 ?: chara ?: return null
         return try {
-            String(Base64.decode(payload.trim(), Base64.DEFAULT), StandardCharsets.UTF_8)
+            // getMimeDecoder 容忍换行/空白（真卡常见）；坏数据解出乱码 → parseJson 统一报「JSON 解析失败」
+            String(Base64.getMimeDecoder().decode(payload.trim()), StandardCharsets.UTF_8)
         } catch (_: IllegalArgumentException) {
             throw IllegalStateException("角色卡数据解码失败（base64 损坏）")
         }

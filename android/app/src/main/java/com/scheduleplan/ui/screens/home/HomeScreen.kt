@@ -78,18 +78,6 @@ fun HomeScreen(
                 StaleDataBar(uiState = uiState, onSync = viewModel::syncFromBand)
             }
         }
-        if (uiState.gbConfigured) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onOpenTrend) {
-                        Text("7 天趋势 →")
-                    }
-                }
-            }
-        }
         item {
             MetricCard(
                 title = "步数",
@@ -143,6 +131,18 @@ fun HomeScreen(
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             BodyMetricsCard(snapshot = snapshot)
+        }
+        if (uiState.gbConfigured) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    TextButton(onClick = onOpenTrend) {
+                        Text("7 天趋势 →")
+                    }
+                }
+            }
         }
     }
 }

@@ -43,7 +43,8 @@ object OfflinePromptRenderer {
         whispers: List<WhisperItem>,
         plans: List<PlanLine>,
         health: GbHealthSnapshot?,
-        today: String
+        today: String,
+        now: String = ""
     ): String = buildString {
         append(persona.trim())
         append("\n\n")
@@ -84,6 +85,10 @@ object OfflinePromptRenderer {
         }
 
         renderHealth(health)
+        // 当前时间锚点放末尾（离线前缀缓存同理：小时不变前缀稳定）
+        if (now.isNotBlank()) {
+            append("\n\n【当前时间】$now。「现在/今天/明天」等以此为准。")
+        }
     }
 
     /** 手环健康段：数据旧于 3 天就不注入，免得模型把过期数据当现状。 */
@@ -138,6 +143,9 @@ class OfflinePromptBuilder @Inject constructor(
         val whispers = runCatching { aiFeaturesRepository.getWhispers() }.getOrDefault(emptyList())
         val plans = runCatching { localPlanLines() }.getOrDefault(emptyList())
         val health = runCatching { gbHealthPreferences.state.first().snapshot }.getOrNull()
+        val nowDt = java.time.LocalDateTime.now()
+        val week = arrayOf("一", "二", "三", "四", "五", "六", "日")[nowDt.dayOfWeek.value - 1]
+        val now = "${nowDt.year}年${nowDt.monthValue}月${nowDt.dayOfMonth}日 星期$week ${nowDt.hour} 点"
 
         return OfflinePromptRenderer.render(
             persona = persona,
@@ -147,7 +155,8 @@ class OfflinePromptBuilder @Inject constructor(
             whispers = whispers,
             plans = plans,
             health = health,
-            today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM-dd"))
+            today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM-dd")),
+            now = now
         )
     }
 

@@ -118,3 +118,26 @@ class OfflinePromptBuilderTest {
         assertFalse(prompt2.contains("【健康】"))
     }
 }
+
+class OfflinePromptTimeTest {
+    @Test
+    fun `time anchor appended at end when provided`() {
+        val prompt = OfflinePromptRenderer.render(
+            persona = "p", rules = "r", profile = null,
+            memories = emptyList(), whispers = emptyList(), plans = emptyList(), health = null,
+            today = "08-30", now = "2026年8月30日 星期日 16 点"
+        )
+        assertTrue(prompt.contains("【当前时间】2026年8月30日 星期日 16 点"))
+        assertTrue(prompt.trimEnd().endsWith("以此为准。"))
+    }
+
+    @Test
+    fun `no time line when now blank`() {
+        val prompt = OfflinePromptRenderer.render(
+            persona = "p", rules = "r", profile = null,
+            memories = emptyList(), whispers = emptyList(), plans = emptyList(), health = null,
+            today = "08-30"
+        )
+        assertTrue(!prompt.contains("【当前时间】"))
+    }
+}

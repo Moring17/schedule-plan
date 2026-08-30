@@ -225,6 +225,16 @@ async def _user_profile_block(db: AsyncSession) -> str:
     return "【关于你】（他主动写下的，用来熟悉他，不要质疑或纠正）\n" + "\n".join(lines)
 
 
+def _time_block() -> str:
+    """当前时间锚点：整点精度、放在系统提示末尾——小时不变则前缀稳定，前缀缓存可命中。"""
+    now = datetime.now()
+    weekday = "一二三四五六日"[now.weekday()]
+    return (
+        f"【当前时间】{now.year}年{now.month}月{now.day}日 星期{weekday} {now.hour} 点。"
+        "「现在/今天/明天/昨晚」等时间表述以此为准。"
+    )
+
+
 async def build_system_prompt(db: AsyncSession, session_id: str) -> str:
     """组装系统提示：persona + 规矩 + 记忆 + 生活数据 + 摘要。"""
     today = date.today()
@@ -240,6 +250,7 @@ async def build_system_prompt(db: AsyncSession, session_id: str) -> str:
         await _health_block(db, today),
         await _summary_block(db, session_id),
         await _heartbeat_block(db),
+        _time_block(),
     ]
     prompt = "\n\n".join(b for b in blocks if b)
 

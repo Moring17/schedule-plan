@@ -92,13 +92,13 @@ fun HomeScreen(
         item {
             MetricCard(
                 title = "心率",
-                value = (snapshot?.hrResting ?: snapshot?.hrAvg)?.toString() ?: "--",
+                value = (snapshot?.hrAvg ?: snapshot?.hrResting)?.toString() ?: "--",
                 unit = "bpm",
                 subtitle = heartRateSubtitle(snapshot),
                 accent = MaterialTheme.colorScheme.error,
                 hint = cardHint(
                     uiState,
-                    hasValue = snapshot?.hrResting != null || snapshot?.hrAvg != null
+                    hasValue = snapshot?.hrAvg != null || snapshot?.hrResting != null
                 )
             ) {
                 LinePlaceholder(accent = MaterialTheme.colorScheme.error)
@@ -317,13 +317,13 @@ private fun cardHint(uiState: HomeUiState, hasValue: Boolean): String? = when {
 }
 
 private fun heartRateSubtitle(snapshot: GbHealthSnapshot?): String {
-    if (snapshot == null) return "静息 -- · 均值 -- · 最高 --"
+    // 主值已是平均心率，副标题只列静息/最高，避免与均值重复
+    if (snapshot == null) return "静息 -- · 最高 --"
     val parts = buildList {
         snapshot.hrResting?.let { add("静息 $it") }
-        snapshot.hrAvg?.let { add("均值 $it") }
         snapshot.hrMax?.takeIf { it > 0 }?.let { add("最高 $it") }
     }
-    return if (parts.isEmpty()) "静息 -- · 均值 -- · 最高 --" else parts.joinToString(" · ")
+    return if (parts.isEmpty()) "静息 -- · 最高 --" else parts.joinToString(" · ")
 }
 
 private fun sleepSubtitle(sleep: GbSleepSession?): String {
@@ -494,8 +494,8 @@ private fun BodyMetricsCard(snapshot: GbHealthSnapshot?) {
             )
             BodyMetric(
                 modifier = Modifier.weight(1f),
-                name = "静息心率 bpm",
-                value = snapshot?.hrResting?.toString() ?: "--"
+                name = "最高心率 bpm",
+                value = snapshot?.hrMax?.takeIf { it > 0 }?.toString() ?: "--"
             )
             VerticalDivider(
                 modifier = Modifier.height(32.dp),

@@ -233,6 +233,8 @@ class GadgetbridgeImporter @Inject constructor(
         var hrResting: Int? = null
         var hrAvg: Int? = null
         var hrMax: Int? = null
+        var spo2: Int? = null
+        var stress: Int? = null
         var dataDay = LocalDate.now().toEpochDay()
         runCatching {
             db.query(
@@ -247,12 +249,16 @@ class GadgetbridgeImporter @Inject constructor(
                 val ts = normalizeMs(c.getLong(0))
                 val day = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
                 val daySteps = c.getInt(1)
+                val daySpo2 = intOrNull(c, 7)?.takeIf { it in 50..100 }
+                val dayStress = intOrNull(c, 8)?.takeIf { it in 0..100 }
                 if (day == LocalDate.now() && daySteps > 0) {
                     steps = daySteps
                     calories = intOrNull(c, 2)
                     hrResting = intOrNull(c, 3)
                     hrMax = intOrNull(c, 4)
                     hrAvg = intOrNull(c, 6)
+                    spo2 = daySpo2
+                    stress = dayStress
                     dataDay = day.toEpochDay()
                     break
                 }
@@ -263,14 +269,14 @@ class GadgetbridgeImporter @Inject constructor(
                     hrResting = intOrNull(c, 3)
                     hrMax = intOrNull(c, 4)
                     hrAvg = intOrNull(c, 6)
+                    spo2 = daySpo2
+                    stress = dayStress
                     dataDay = day.toEpochDay()
                 }
             }
         }
 
-        // 明细表兜底补步数/心率，并取最新血氧/压力
-        var spo2: Int? = null
-        var stress: Int? = null
+        // 明细表兜底补步数/心率，并在汇总表没给出血氧/压力时用最新瞬时值补
         runCatching {
             db.query(
                 "XIAOMI_ACTIVITY_SAMPLE",
@@ -297,7 +303,8 @@ class GadgetbridgeImporter @Inject constructor(
                     }
                 }
                 if (spo2 == null) spo2 = intOrNull(c, 3)?.takeIf { it in 50..100 }
-                if (stress == null) stress = intOrNull(c, 4)?.takeIf { it in 0..100 }
+                // 压力瞬时值 0 表示未测量，不能当有效值放行（见排障 4.37）
+                if (stress == null) stress = intOrNull(c, 4)?.takeIf { it in 1..100 }
             }
             if (steps == 0 && fallbackSteps > 0) {
                 steps = fallbackSteps

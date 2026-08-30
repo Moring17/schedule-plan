@@ -305,7 +305,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                         PageHint(
                             "让 AI 看见你的睡眠、步数、心率。数据全程留在手机上：读的是 Gadgetbridge " +
-                                "导出的数据库，不上传任何服务器。红米 Watch 5 需先在「小米运动健康」配对取 token 填入 Gadgetbridge。"
+                                "导出的数据库，不上传任何服务器。小米 / 红米手表等小米系设备需先在「小米运动健康」配对取 token 填入 Gadgetbridge。"
                         )
                         Text(
                             text = if (state.gbInstalled) "已检测到 Gadgetbridge" else "未检测到 Gadgetbridge（请先安装并绑定手环）",

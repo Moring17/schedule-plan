@@ -101,9 +101,6 @@ dependencies {
     // WorkManager
     implementation("androidx.work:work-runtime-ktx:2.9.1")
 
-    // Health Connect
-    implementation("androidx.health.connect:connect-client:1.1.0")
-
     // Retrofit + OkHttp
     val retrofitVersion = "2.11.0"
     implementation("com.squareup.retrofit2:retrofit:$retrofitVersion")

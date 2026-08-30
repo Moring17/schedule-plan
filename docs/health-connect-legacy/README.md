@@ -16,9 +16,9 @@
 
 ## 与应用代码的关系
 
-- 归档时点：以上代码**仍在 app 源码中**（原路径：`android/app/src/main/java/com/scheduleplan/data/health/` 与 `com/scheduleplan/HealthRationaleActivity.kt`），仅不再投入；
-- 按健康页方案 P1：应用内的 HC 引用（HomeViewModel 授权门禁、HomeScreen 授权横幅、`readTodayStepsDistance()` 调用）将随 GB 接入**从健康链路摘除**；摘除后本归档即唯一完整副本；
-- 三个 .kt 文件为摘除/重构前的原样快照，**不参与编译**（在 docs 下，不在源码树）。
+- **2026-08-30（P1）已完成应用内全部移除**：三个专用 .kt、Manifest 健康权限/queries/rationale 注册、gradle 依赖（connect-client 1.1.0）、HomeViewModel/HomeScreen 的全部 HC 引用均已删除——**本归档即唯一完整副本**；
+- 原路径：`android/app/src/main/java/com/scheduleplan/data/health/HealthConnectManager.kt`、`HealthRepository.kt`、`com/scheduleplan/HealthRationaleActivity.kt`；
+- 三个 .kt 文件为移除前的原样快照，**不参与编译**（在 docs 下，不在源码树）。
 
 ## 如需恢复（假设性场景）
 

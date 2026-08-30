@@ -127,7 +127,7 @@ fun MainScreen(
                 label = "main_tab"
             ) { tab ->
                 when (tab) {
-                    MainTab.HOME -> HomeScreen()
+                    MainTab.HOME -> HomeScreen(onOpenSettings = onOpenSettings)
                     MainTab.PARTNER -> ChatScreen(
                         onOpenWhispers = onOpenWhispers,
                         onOpenCalendar = onOpenCalendar,

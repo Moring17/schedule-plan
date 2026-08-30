@@ -1,15 +1,14 @@
 package com.scheduleplan.ui.screens.home
 
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,16 +18,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,18 +36,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.scheduleplan.data.health.GbHealthSnapshot
+import com.scheduleplan.data.health.GbSleepSession
 import com.scheduleplan.ui.components.GlassCard
+import java.text.NumberFormat
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.text.NumberFormat
 import java.util.Locale
 
 @Composable
 fun HomeScreen(
+    onOpenSettings: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val snapshot = uiState.gbSnapshot
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -61,27 +66,25 @@ fun HomeScreen(
             GreetingSection()
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            HealthConnectBanner(
+            GbSourceBanner(
                 uiState = uiState,
-                viewModel = viewModel
+                onSync = viewModel::syncFromBand,
+                onOpenSettings = onOpenSettings
             )
+        }
+        if (uiState.gbConfigured && snapshot != null && !uiState.isDataFresh) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                StaleDataBar(uiState = uiState, onSync = viewModel::syncFromBand)
+            }
         }
         item {
             MetricCard(
                 title = "步数",
-                value = uiState.steps?.let(::formatSteps) ?: "--",
+                value = snapshot?.steps?.let { formatSteps(it.toLong()) } ?: "--",
                 unit = "步",
-                subtitle = uiState.distanceMeters?.let {
-                    "距离 ${formatDistance(it)} km"
-                } ?: "距离 -- km",
+                subtitle = snapshot?.calories?.let { "卡路里 $it kcal" } ?: "卡路里 --",
                 accent = MaterialTheme.colorScheme.primary,
-                hint = when {
-                    uiState.healthLoading -> "读取中"
-                    !uiState.hasPermission -> "等待授权"
-                    uiState.healthError -> "读取失败"
-                    uiState.steps == null && uiState.distanceMeters == null -> "今日暂无数据"
-                    else -> null
-                }
+                hint = cardHint(uiState, hasValue = (snapshot?.steps ?: 0) > 0)
             ) {
                 WeekPlaceholder()
             }
@@ -89,11 +92,14 @@ fun HomeScreen(
         item {
             MetricCard(
                 title = "心率",
-                value = "--",
+                value = (snapshot?.hrResting ?: snapshot?.hrAvg)?.toString() ?: "--",
                 unit = "bpm",
-                subtitle = "当日范围 --",
+                subtitle = heartRateSubtitle(snapshot),
                 accent = MaterialTheme.colorScheme.error,
-                hint = "等待 M7 接入"
+                hint = cardHint(
+                    uiState,
+                    hasValue = snapshot?.hrResting != null || snapshot?.hrAvg != null
+                )
             ) {
                 LinePlaceholder(accent = MaterialTheme.colorScheme.error)
             }
@@ -101,86 +107,106 @@ fun HomeScreen(
         item {
             MetricCard(
                 title = "睡眠",
-                value = "--",
+                value = snapshot?.lastNightSleep?.let { formatHours(it.totalMin) } ?: "--",
                 unit = "小时",
-                subtitle = "时间段 --",
+                subtitle = sleepSubtitle(snapshot?.lastNightSleep),
                 accent = MaterialTheme.colorScheme.tertiary,
-                hint = "等待 M7 接入"
+                hint = cardHint(uiState, hasValue = snapshot?.lastNightSleep != null)
             ) {
-                PhasePlaceholder()
+                SleepPhaseBar(snapshot?.lastNightSleep)
             }
         }
         item {
             MetricCard(
-                title = "生理周期",
-                value = "--",
-                unit = "天",
-                subtitle = "下次预计 --",
+                title = "压力",
+                value = snapshot?.stress?.toString() ?: "--",
+                unit = "",
+                subtitle = stressSubtitle(snapshot?.stress),
                 accent = MaterialTheme.colorScheme.secondary,
-                hint = "等待 M7 接入"
+                hint = cardHint(uiState, hasValue = snapshot?.stress != null)
             ) {
-                RingPlaceholder()
+                StressBar(stress = snapshot?.stress, accent = MaterialTheme.colorScheme.secondary)
             }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
-            BodyMetricsCard()
+            BodyMetricsCard(snapshot = snapshot)
         }
     }
 }
 
+/** 数据源状态条：GB 未配置引导去设置；已配置显示来源与最近数据日期，可手动同步。 */
 @Composable
-private fun HealthConnectBanner(
+private fun GbSourceBanner(
     uiState: HomeUiState,
-    viewModel: HomeViewModel
+    onSync: () -> Unit,
+    onOpenSettings: () -> Unit
 ) {
-    when {
-        !uiState.available -> {
-            GlassCard {
+    GlassCard {
+        if (!uiState.gbConfigured) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = "当前设备未安装 Health Connect，健康数据暂不可用",
+                    text = "健康数据来自手环（Gadgetbridge），尚未配置导出目录",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
                 )
-            }
-        }
-        uiState.checking -> Unit
-        uiState.hasPermission -> {
-            GlassCard {
-                Text(
-                    text = "Health Connect 已授权",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-        else -> {
-            val contract = viewModel.permissionContract
-            if (contract != null) {
-                val launcher = rememberLauncherForActivityResult(contract) { granted ->
-                    viewModel.onPermissionResult(granted)
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(onClick = onOpenSettings) {
+                    Text("接入手环数据")
                 }
-                GlassCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "数据来自 Gadgetbridge · 最近数据 ${snapshotDateText(uiState.gbSnapshot)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (uiState.gbSyncing) {
                         Text(
-                            text = "健康数据未授权（步数/心率/睡眠）",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f)
+                            text = "正在让手环同步并导出…",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { launcher.launch(viewModel.permissionRequest) }
-                        ) {
-                            Text("去授权")
+                    } else {
+                        uiState.gbSyncMessage?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
+                if (uiState.gbSyncing) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                } else {
+                    TextButton(onClick = onSync) { Text("同步") }
+                }
             }
         }
+    }
+}
+
+/** 新鲜度条：快照不是今日数据时提示并支持点按同步。 */
+@Composable
+private fun StaleDataBar(uiState: HomeUiState, onSync: () -> Unit) {
+    GlassCard(onClick = onSync) {
+        Text(
+            text = "手环数据：${snapshotDateText(uiState.gbSnapshot)}（未更新）· 点按同步" +
+                if (uiState.dataAgeDays >= 3) " · 检查手环连接 / GB 自动导出" else "",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -236,13 +262,15 @@ private fun MetricCard(
                 style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            Spacer(modifier = Modifier.width(4.dp))
-            Text(
-                text = unit,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = 4.dp)
-            )
+            if (unit.isNotBlank()) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = unit,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 4.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
@@ -266,8 +294,53 @@ private fun MetricCard(
 private fun formatSteps(steps: Long): String =
     NumberFormat.getIntegerInstance(Locale.CHINA).format(steps)
 
-private fun formatDistance(meters: Double): String =
-    String.format(Locale.US, "%.2f", meters / 1000.0)
+private fun formatHours(minutes: Int): String =
+    String.format(Locale.US, "%.1f", minutes / 60.0)
+
+private fun formatClock(epochMillis: Long): String =
+    Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("HH:mm"))
+
+private fun snapshotDateText(snapshot: GbHealthSnapshot?): String {
+    val day = snapshot?.dataDay ?: return "--"
+    if (day <= 0) return "未知日期"
+    return snapshot.dataDateText()
+}
+
+private fun cardHint(uiState: HomeUiState, hasValue: Boolean): String? = when {
+    !uiState.gbConfigured -> "未接入手环数据"
+    uiState.gbSyncing -> "同步中"
+    uiState.gbSnapshot == null -> "等待首次同步"
+    !uiState.isDataFresh -> "${snapshotDateText(uiState.gbSnapshot)} 数据"
+    !hasValue -> "今日暂无数据"
+    else -> null
+}
+
+private fun heartRateSubtitle(snapshot: GbHealthSnapshot?): String {
+    if (snapshot == null) return "静息 -- · 均值 -- · 最高 --"
+    val parts = buildList {
+        snapshot.hrResting?.let { add("静息 $it") }
+        snapshot.hrAvg?.let { add("均值 $it") }
+        snapshot.hrMax?.takeIf { it > 0 }?.let { add("最高 $it") }
+    }
+    return if (parts.isEmpty()) "静息 -- · 均值 -- · 最高 --" else parts.joinToString(" · ")
+}
+
+private fun sleepSubtitle(sleep: GbSleepSession?): String {
+    if (sleep == null) return "时间段 --"
+    return "${formatClock(sleep.startTs)}–${formatClock(sleep.endTs)} · " +
+        "深 ${formatHours(sleep.deepMin)}h 浅 ${formatHours(sleep.lightMin)}h REM ${formatHours(sleep.remMin)}h"
+}
+
+private fun stressSubtitle(stress: Int?): String =
+    stress?.let { stressLevel(it) } ?: "0–100 · 暂无数据"
+
+private fun stressLevel(stress: Int): String = when {
+    stress < 40 -> "轻松"
+    stress < 60 -> "中等"
+    stress < 80 -> "偏高"
+    else -> "高"
+}
 
 private val weekDays = listOf("M", "T", "W", "T", "F", "S", "S")
 
@@ -314,53 +387,82 @@ private fun LinePlaceholder(accent: Color) {
     }
 }
 
-private val phaseColors = listOf(
+/** 深睡 / 浅睡 / REM / 清醒 的分段配色。 */
+private val sleepPhaseColors = listOf(
     Color(0xFF3A5A8C),
     Color(0xFF7FA8D9),
-    Color(0xFFE4A6B8)
+    Color(0xFFE4A6B8),
+    Color(0xFFB8BFC6)
 )
 
+/** 按各阶段时长比例分段；无数据时退化为原三段占位样式。 */
 @Composable
-private fun PhasePlaceholder() {
+private fun SleepPhaseBar(sleep: GbSleepSession?) {
+    val phases = sleep?.let { listOf(it.deepMin, it.lightMin, it.remMin, it.awakeMin) } ?: emptyList()
+    if (phases.sum() <= 0) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            sleepPhaseColors.take(3).forEach { color ->
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(color.copy(alpha = 0.30f))
+                )
+            }
+        }
+        return
+    }
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(12.dp)
+            .clip(RoundedCornerShape(4.dp))
     ) {
-        phaseColors.forEach { color ->
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(12.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(color.copy(alpha = 0.30f))
-            )
+        phases.forEachIndexed { index, minutes ->
+            if (minutes > 0) {
+                Box(
+                    modifier = Modifier
+                        .weight(minutes.toFloat())
+                        .fillMaxHeight()
+                        .background(sleepPhaseColors[index].copy(alpha = 0.55f))
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun RingPlaceholder() {
-    Box(
+private fun StressBar(stress: Int?, accent: Color) {
+    val filled = ((stress ?: 0).coerceIn(0, 100)) / 100f
+    Row(
         modifier = Modifier
-            .size(46.dp)
-            .clip(CircleShape)
-            .border(
-                width = 4.dp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.20f),
-                shape = CircleShape
-            ),
-        contentAlignment = Alignment.Center
+            .fillMaxWidth()
+            .height(8.dp)
+            .clip(RoundedCornerShape(4.dp))
     ) {
-        Text(
-            text = "--",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+        if (filled > 0f) {
+            Box(
+                modifier = Modifier
+                    .weight(filled)
+                    .fillMaxHeight()
+                    .background(accent.copy(alpha = 0.65f))
+            )
+        }
+        Box(
+            modifier = Modifier
+                .weight((1f - filled).coerceAtLeast(0.01f))
+                .fillMaxHeight()
+                .background(accent.copy(alpha = 0.12f))
         )
     }
 }
 
 @Composable
-private fun BodyMetricsCard() {
+private fun BodyMetricsCard(snapshot: GbHealthSnapshot?) {
     GlassCard {
         Text(
             text = "身体指标",
@@ -375,7 +477,7 @@ private fun BodyMetricsCard() {
             BodyMetric(
                 modifier = Modifier.weight(1f),
                 name = "血氧 %",
-                value = "--"
+                value = snapshot?.spo2?.toString() ?: "--"
             )
             VerticalDivider(
                 modifier = Modifier.height(32.dp),
@@ -383,8 +485,8 @@ private fun BodyMetricsCard() {
             )
             BodyMetric(
                 modifier = Modifier.weight(1f),
-                name = "HRV ms",
-                value = "--"
+                name = "卡路里 kcal",
+                value = snapshot?.calories?.toString() ?: "--"
             )
             VerticalDivider(
                 modifier = Modifier.height(32.dp),
@@ -392,8 +494,8 @@ private fun BodyMetricsCard() {
             )
             BodyMetric(
                 modifier = Modifier.weight(1f),
-                name = "体温 °C",
-                value = "--"
+                name = "静息心率 bpm",
+                value = snapshot?.hrResting?.toString() ?: "--"
             )
             VerticalDivider(
                 modifier = Modifier.height(32.dp),
@@ -401,13 +503,13 @@ private fun BodyMetricsCard() {
             )
             BodyMetric(
                 modifier = Modifier.weight(1f),
-                name = "体重 kg",
-                value = "--"
+                name = "昨晚睡眠 h",
+                value = snapshot?.lastNightSleep?.let { formatHours(it.totalMin) } ?: "--"
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "等待 M7 接入",
+            text = "数据来自 Gadgetbridge · 仅存本机",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f)
         )

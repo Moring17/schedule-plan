@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
+import com.scheduleplan.data.local.entity.GbHealthDailyEntity
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.LocalDate
@@ -132,7 +133,8 @@ class GbHealthPreferences @Inject constructor(
 @Singleton
 class GadgetbridgeImporter @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val preferences: GbHealthPreferences
+    private val preferences: GbHealthPreferences,
+    private val dailyDao: com.scheduleplan.data.local.dao.GbHealthDailyDao
 ) {
 
     /** 广播让 GB 立即同步手环并导出数据库（需 GB 开启 Intent API，同步还需设备级开启）。 */
@@ -158,7 +160,7 @@ class GadgetbridgeImporter @Inject constructor(
         refreshFromTree(Uri.parse(uri))
     }
 
-    /** 从 SAF 目录树里找 GB 导出的 SQLite 库并解析、落盘。 */
+    /** 从 SAF 目录树里找 GB 导出的 SQLite 库并解析、落盘（快照 + 最近 8 天历史聚合）。 */
     suspend fun refreshFromTree(treeUri: Uri): GbHealthSnapshot? = withContext(Dispatchers.IO) {
         val dbDocId = findDatabaseDocument(treeUri)
             ?: throw IllegalStateException("目录里没有 Gadgetbridge 数据库文件（先在 GB 里导出一次）")
@@ -169,7 +171,10 @@ class GadgetbridgeImporter @Inject constructor(
                 cacheFile.outputStream().use { output -> input.copyTo(output) }
             } ?: throw IllegalStateException("无法读取导出文件")
             val snapshot = parseDatabase(cacheFile)
+            // 历史聚合与快照共用同一次拷库；聚合失败不影响快照落盘
+            val history = runCatching { parseDailyHistory(cacheFile) }.getOrNull().orEmpty()
             preferences.saveSnapshot(snapshot)
+            if (history.isNotEmpty()) dailyDao.upsertAll(history)
             snapshot
         } finally {
             cacheFile.delete()
@@ -222,7 +227,156 @@ class GadgetbridgeImporter @Inject constructor(
         }
     }
 
-    /** 红米 Watch 5 / 小米系：汇总表 + 明细表 + 睡眠表。 */
+    /** 解析最近 N 天的每日健康聚合：汇总表为主、明细表兜底步数/心率、睡眠取当日最长段挂起始日。 */
+    internal fun parseDailyHistory(
+        file: java.io.File,
+        days: Int = HISTORY_DAYS
+    ): List<GbHealthDailyEntity> {
+        val db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            val zone = ZoneId.systemDefault()
+            val today = LocalDate.now(zone)
+            val windowStartMs = today.atStartOfDay(zone).toInstant().toEpochMilli() - (days - 1) * DAY_MS
+
+            class DayAcc {
+                var steps = 0
+                var calories: Int? = null
+                var hrResting: Int? = null
+                var hrAvgSum = 0L
+                var hrAvgCount = 0
+                var hrMax = 0
+                var spo2Sum = 0L
+                var spo2Count = 0
+                var stressSum = 0L
+                var stressCount = 0
+            }
+
+            class ActivityAcc {
+                var steps = 0
+                var hrSum = 0L
+                var hrCount = 0
+                var hrMax = 0
+            }
+
+            val summary = HashMap<Long, DayAcc>()
+            val activity = HashMap<Long, ActivityAcc>()
+            val sleepByDay = HashMap<Long, GbSleepSession>()
+
+            // 汇总表（毫秒窗口）：一天可能多条，步数/卡路里取最大、均值类累加、静息取最新
+            runCatching {
+                db.query(
+                    "XIAOMI_DAILY_SUMMARY_SAMPLE",
+                    arrayOf("TIMESTAMP", "STEPS", "CALORIES", "HR_RESTING", "HR_MAX", "HR_AVG", "SPO2_AVG", "STRESS_AVG"),
+                    "TIMESTAMP >= ?",
+                    arrayOf(windowStartMs.toString()),
+                    null, null, "TIMESTAMP ASC"
+                )
+            }.getOrNull()?.use { c ->
+                while (c.moveToNext()) {
+                    val day = Instant.ofEpochMilli(normalizeMs(c.getLong(0))).atZone(zone).toLocalDate()
+                    if (day.isAfter(today)) continue
+                    val a = summary.getOrPut(day.toEpochDay()) { DayAcc() }
+                    c.getInt(1).takeIf { it > 0 }?.let { a.steps = maxOf(a.steps, it) }
+                    intOrNull(c, 2)?.let { a.calories = maxOf(a.calories ?: 0, it) }
+                    intOrNull(c, 3)?.let { a.hrResting = it }
+                    intOrNull(c, 4)?.takeIf { it > a.hrMax }?.let { a.hrMax = it }
+                    intOrNull(c, 5)?.let { a.hrAvgSum += it; a.hrAvgCount++ }
+                    intOrNull(c, 6)?.takeIf { it in 50..100 }?.let { a.spo2Sum += it; a.spo2Count++ }
+                    intOrNull(c, 7)?.takeIf { it in 0..100 }?.let { a.stressSum += it; a.stressCount++ }
+                }
+            }
+
+            // 明细表（秒窗口，注意查询单位与汇总表不同）：按天兜底步数与心率
+            runCatching {
+                db.query(
+                    "XIAOMI_ACTIVITY_SAMPLE",
+                    arrayOf("TIMESTAMP", "HEART_RATE", "STEPS"),
+                    "TIMESTAMP >= ?",
+                    arrayOf((windowStartMs / 1000).toString()),
+                    null, null, "TIMESTAMP ASC"
+                )
+            }.getOrNull()?.use { c ->
+                while (c.moveToNext()) {
+                    val day = Instant.ofEpochMilli(normalizeMs(c.getLong(0))).atZone(zone).toLocalDate()
+                    if (day.isAfter(today)) continue
+                    val a = activity.getOrPut(day.toEpochDay()) { ActivityAcc() }
+                    c.getInt(2).takeIf { it > a.steps }?.let { a.steps = it }
+                    intOrNull(c, 1)?.takeIf { it > 0 }?.let {
+                        a.hrSum += it; a.hrCount++
+                        if (it > a.hrMax) a.hrMax = it
+                    }
+                }
+            }
+
+            // 睡眠表：按起始日挂靠取当日最长段（不用 IS_AWAKE 过滤，见排障 4.36）
+            runCatching {
+                db.query(
+                    "XIAOMI_SLEEP_TIME_SAMPLE",
+                    arrayOf(
+                        "TIMESTAMP", "WAKEUP_TIME", "TOTAL_DURATION", "DEEP_SLEEP_DURATION",
+                        "LIGHT_SLEEP_DURATION", "REM_SLEEP_DURATION", "AWAKE_DURATION"
+                    ),
+                    "TIMESTAMP >= ?",
+                    arrayOf(windowStartMs.toString()),
+                    null, null, "TIMESTAMP ASC"
+                )
+            }.getOrNull()?.use { c ->
+                while (c.moveToNext()) {
+                    val totalMin = c.getInt(2)
+                    if (totalMin <= 0) continue
+                    val day = Instant.ofEpochMilli(normalizeMs(c.getLong(0))).atZone(zone).toLocalDate()
+                    if (day.isAfter(today)) continue
+                    val session = GbSleepSession(
+                        startTs = normalizeMs(c.getLong(0)),
+                        endTs = normalizeMs(c.getLong(1)),
+                        totalMin = totalMin,
+                        deepMin = c.getInt(3),
+                        lightMin = c.getInt(4),
+                        remMin = c.getInt(5),
+                        awakeMin = c.getInt(6)
+                    )
+                    val old = sleepByDay[day.toEpochDay()]
+                    if (old == null || session.totalMin > old.totalMin) sleepByDay[day.toEpochDay()] = session
+                }
+            }
+
+            val dayKeys = (summary.keys + activity.keys + sleepByDay.keys).distinct().sorted()
+            return dayKeys.mapNotNull { day ->
+                val s = summary[day]
+                val act = activity[day]
+                val sleep = sleepByDay[day]
+                val steps = s?.steps?.takeIf { it > 0 } ?: act?.steps?.takeIf { it > 0 } ?: 0
+                val hrAvg = s?.let { if (it.hrAvgCount > 0) (it.hrAvgSum / it.hrAvgCount).toInt() else null }
+                    ?: act?.let { if (it.hrCount > 0) (it.hrSum / it.hrCount).toInt() else null }
+                val hrMax = s?.hrMax?.takeIf { it > 0 } ?: act?.hrMax?.takeIf { it > 0 }
+                val hasData = steps > 0 || sleep != null || hrAvg != null || hrMax != null ||
+                    s?.calories != null || s?.hrResting != null ||
+                    (s?.spo2Count ?: 0) > 0 || (s?.stressCount ?: 0) > 0
+                if (!hasData) return@mapNotNull null
+                GbHealthDailyEntity(
+                    epochDay = day,
+                    steps = steps,
+                    calories = s?.calories,
+                    hrResting = s?.hrResting,
+                    hrAvg = hrAvg,
+                    hrMax = hrMax,
+                    spo2Avg = s?.let { if (it.spo2Count > 0) (it.spo2Sum / it.spo2Count).toInt() else null },
+                    stressAvg = s?.let { if (it.stressCount > 0) (it.stressSum / it.stressCount).toInt() else null },
+                    sleepTotalMin = sleep?.totalMin,
+                    sleepDeepMin = sleep?.deepMin,
+                    sleepLightMin = sleep?.lightMin,
+                    sleepRemMin = sleep?.remMin,
+                    sleepStartTs = sleep?.startTs,
+                    sleepEndTs = sleep?.endTs,
+                    updatedAt = System.currentTimeMillis()
+                )
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    /** 小米系：汇总表 + 明细表 + 睡眠表。 */
     private fun parseXiaomi(db: SQLiteDatabase): GbHealthSnapshot {
         val zone = ZoneId.systemDefault()
         val todayStartMs = LocalDate.now().atStartOfDay(zone).toInstant().toEpochMilli()
@@ -239,7 +393,7 @@ class GadgetbridgeImporter @Inject constructor(
         runCatching {
             db.query(
                 "XIAOMI_DAILY_SUMMARY_SAMPLE",
-                arrayOf("TIMESTAMP", "STEPS", "CALORIES", "HR_RESTING", "HR_MAX", "HR_MIN", "HR_AVG", "SPO2_AVG", "STRESS_AVG"),
+                arrayOf("TIMESTAMP", "STEPS", "CALORIES", "HR_RESTING", "HR_MAX", "HR_AVG", "SPO2_AVG", "STRESS_AVG"),
                 "TIMESTAMP >= ?",
                 arrayOf((todayStartMs - 2 * DAY_MS).toString()),
                 null, null, "TIMESTAMP DESC"
@@ -249,14 +403,14 @@ class GadgetbridgeImporter @Inject constructor(
                 val ts = normalizeMs(c.getLong(0))
                 val day = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
                 val daySteps = c.getInt(1)
-                val daySpo2 = intOrNull(c, 7)?.takeIf { it in 50..100 }
-                val dayStress = intOrNull(c, 8)?.takeIf { it in 0..100 }
+                val daySpo2 = intOrNull(c, 6)?.takeIf { it in 50..100 }
+                val dayStress = intOrNull(c, 7)?.takeIf { it in 0..100 }
                 if (day == LocalDate.now() && daySteps > 0) {
                     steps = daySteps
                     calories = intOrNull(c, 2)
                     hrResting = intOrNull(c, 3)
                     hrMax = intOrNull(c, 4)
-                    hrAvg = intOrNull(c, 6)
+                    hrAvg = intOrNull(c, 5)
                     spo2 = daySpo2
                     stress = dayStress
                     dataDay = day.toEpochDay()
@@ -268,7 +422,7 @@ class GadgetbridgeImporter @Inject constructor(
                     calories = intOrNull(c, 2)
                     hrResting = intOrNull(c, 3)
                     hrMax = intOrNull(c, 4)
-                    hrAvg = intOrNull(c, 6)
+                    hrAvg = intOrNull(c, 5)
                     spo2 = daySpo2
                     stress = dayStress
                     dataDay = day.toEpochDay()
@@ -405,6 +559,9 @@ class GadgetbridgeImporter @Inject constructor(
 
     companion object {
         private const val DAY_MS = 24 * 60 * 60 * 1000L
+
+        /** 历史聚合窗口（天）：趋势页展示 8 天。 */
+        const val HISTORY_DAYS = 8
 
         private fun intOrNull(c: android.database.Cursor, idx: Int): Int? =
             if (c.isNull(idx)) null else c.getInt(idx)

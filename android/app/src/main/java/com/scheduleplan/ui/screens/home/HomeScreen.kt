@@ -50,6 +50,7 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     onOpenSettings: () -> Unit = {},
+    onOpenTrend: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -75,6 +76,18 @@ fun HomeScreen(
         if (uiState.gbConfigured && snapshot != null && !uiState.isDataFresh) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 StaleDataBar(uiState = uiState, onSync = viewModel::syncFromBand)
+            }
+        }
+        if (uiState.gbConfigured) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = onOpenTrend) {
+                        Text("7 天趋势 →")
+                    }
+                }
             }
         }
         item {

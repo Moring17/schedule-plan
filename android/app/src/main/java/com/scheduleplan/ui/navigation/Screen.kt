@@ -18,4 +18,5 @@ sealed class Screen(val route: String) {
     }
     data object TagManage : Screen("tag_manage")
     data object Search : Screen("search")
+    data object HealthTrend : Screen("health_trend")
 }

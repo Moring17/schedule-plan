@@ -54,7 +54,8 @@ fun MainScreen(
     onOpenCalendar: () -> Unit,
     onOpenDiary: () -> Unit,
     onOpenMemories: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenHealthTrend: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(MainTab.PLAN) }
     val darkTheme = isSystemInDarkTheme()
@@ -127,7 +128,10 @@ fun MainScreen(
                 label = "main_tab"
             ) { tab ->
                 when (tab) {
-                    MainTab.HOME -> HomeScreen(onOpenSettings = onOpenSettings)
+                    MainTab.HOME -> HomeScreen(
+                        onOpenSettings = onOpenSettings,
+                        onOpenTrend = onOpenHealthTrend
+                    )
                     MainTab.PARTNER -> ChatScreen(
                         onOpenWhispers = onOpenWhispers,
                         onOpenCalendar = onOpenCalendar,

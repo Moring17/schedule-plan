@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.AiCacheDao
 import com.scheduleplan.data.local.dao.AiMessageDao
+import com.scheduleplan.data.local.dao.GbHealthDailyDao
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
@@ -39,7 +40,8 @@ object DatabaseModule {
                 MIGRATION_6_7,
                 MIGRATION_7_8,
                 MIGRATION_8_9,
-                MIGRATION_9_10
+                MIGRATION_9_10,
+                MIGRATION_10_11
             )
             .build()
 
@@ -52,6 +54,9 @@ object DatabaseModule {
     @Provides
     fun provideAiPendingWriteDao(database: AppDatabase): com.scheduleplan.data.local.dao.AiPendingWriteDao =
         database.aiPendingWriteDao()
+
+    @Provides
+    fun provideGbHealthDailyDao(database: AppDatabase): GbHealthDailyDao = database.gbHealthDailyDao()
 
     @Provides
     fun providePlanDao(database: AppDatabase): PlanDao = database.planDao()
@@ -151,6 +156,22 @@ object DatabaseModule {
                     "`created_at` INTEGER NOT NULL)"
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_pending_writes_kind` ON `ai_pending_writes` (`kind`)")
+        }
+    }
+
+    // 列名与 GbHealthDailyEntity 的 @ColumnInfo 一字不差（迁移校验红线，见排障 4.14/4.25）
+    private val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `gb_health_daily` (" +
+                    "`epoch_day` INTEGER NOT NULL, " +
+                    "`steps` INTEGER NOT NULL, " +
+                    "`calories` INTEGER, `hr_resting` INTEGER, `hr_avg` INTEGER, `hr_max` INTEGER, " +
+                    "`spo2_avg` INTEGER, `stress_avg` INTEGER, " +
+                    "`sleep_total_min` INTEGER, `sleep_deep_min` INTEGER, `sleep_light_min` INTEGER, " +
+                    "`sleep_rem_min` INTEGER, `sleep_start_ts` INTEGER, `sleep_end_ts` INTEGER, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`epoch_day`))"
+            )
         }
     }
 }

@@ -10,6 +10,7 @@ import com.scheduleplan.ui.screens.plan.PlanDetailScreen
 import com.scheduleplan.ui.screens.plan.PlanEditScreen
 import com.scheduleplan.ui.screens.calendar.CalendarScreen
 import com.scheduleplan.ui.screens.diary.DiaryScreen
+import com.scheduleplan.ui.screens.health.HealthTrendScreen
 import com.scheduleplan.ui.screens.memories.MemoriesScreen
 import com.scheduleplan.ui.screens.settings.SettingsScreen
 import com.scheduleplan.ui.screens.whispers.WhispersScreen
@@ -47,6 +48,9 @@ fun NavGraph(navController: NavHostController) {
                 },
                 onOpenSettings = {
                     navController.navigate(Screen.Settings.route)
+                },
+                onOpenHealthTrend = {
+                    navController.navigate(Screen.HealthTrend.route)
                 }
             )
         }
@@ -69,6 +73,10 @@ fun NavGraph(navController: NavHostController) {
 
         composable(Screen.Settings.route) {
             SettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.HealthTrend.route) {
+            HealthTrendScreen(onBack = { navController.popBackStack() })
         }
 
         composable(

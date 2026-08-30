@@ -324,7 +324,9 @@ class GadgetbridgeImporter @Inject constructor(
         )
     }
 
-    /** 最近一段真正的夜间睡眠（跳过 IS_AWAKE=1 的小睡片段）。 */
+    /** 最近一段夜间睡眠：取窗口内时长最长的一段。
+     *  不能按 IS_AWAKE 过滤——红米 Watch 6 上夜间主睡眠段重同步后也会带 IS_AWAKE=1
+     *  （曾据此误判为小睡导致睡眠数据消失，见排障 4.36）；时长 ≤0 的退化段跳过。 */
     private fun readLastSleep(db: SQLiteDatabase, zone: ZoneId): GbSleepSession? {
         val since = System.currentTimeMillis() - 40 * 60 * 60 * 1000L
         return runCatching {
@@ -332,26 +334,29 @@ class GadgetbridgeImporter @Inject constructor(
                 "XIAOMI_SLEEP_TIME_SAMPLE",
                 arrayOf(
                     "TIMESTAMP", "WAKEUP_TIME", "TOTAL_DURATION", "DEEP_SLEEP_DURATION",
-                    "LIGHT_SLEEP_DURATION", "REM_SLEEP_DURATION", "AWAKE_DURATION", "IS_AWAKE"
+                    "LIGHT_SLEEP_DURATION", "REM_SLEEP_DURATION", "AWAKE_DURATION"
                 ),
                 "TIMESTAMP >= ?",
                 arrayOf(since.toString()),
                 null, null, "TIMESTAMP DESC"
             )
         }.getOrNull()?.use { c ->
+            var best: GbSleepSession? = null
             while (c.moveToNext()) {
-                if (c.getInt(7) == 1) continue
-                return GbSleepSession(
+                val totalMin = c.getInt(2)
+                if (totalMin <= 0) continue
+                val session = GbSleepSession(
                     startTs = normalizeMs(c.getLong(0)),
                     endTs = normalizeMs(c.getLong(1)),
-                    totalMin = c.getInt(2),
+                    totalMin = totalMin,
                     deepMin = c.getInt(3),
                     lightMin = c.getInt(4),
                     remMin = c.getInt(5),
                     awakeMin = c.getInt(6)
                 )
+                if (best == null || session.totalMin > best.totalMin) best = session
             }
-            null
+            best
         }
     }
 

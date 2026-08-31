@@ -134,9 +134,11 @@ class OfflinePromptBuilder @Inject constructor(
 ) {
 
     suspend fun build(): String {
-        val persona = runCatching { aiFeaturesRepository.getPersona() }
+        // 角色卡导入可能残留 SillyTavern 占位符（与后端 build_system_prompt 同款兜底）
+        val persona = (runCatching { aiFeaturesRepository.getPersona() }
             .getOrNull()?.takeIf { it.isNotBlank() }
-            ?: readAsset("ai/persona.md")
+            ?: readAsset("ai/persona.md"))
+            .replace("{{user}}", "他").replace("{{char}}", "小棠")
         val rules = readAsset("ai/rules.md")
         val profile = runCatching { aiFeaturesRepository.getUserProfile() }.getOrNull()
         val memories = runCatching { aiFeaturesRepository.getMemories() }.getOrDefault(emptyList())

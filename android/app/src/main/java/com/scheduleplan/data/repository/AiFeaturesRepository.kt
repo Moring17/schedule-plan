@@ -30,6 +30,11 @@ class AiFeaturesRepository @Inject constructor(
 
     private val gson = Gson()
 
+    companion object {
+        /** 缓存新鲜窗口：窗口内直接用缓存（秒开）；过期后网络优先，服务端更新才能进 App。 */
+        private const val CACHE_TTL_MS = 60_000L
+    }
+
     private fun <T> unwrap(r: retrofit2.Response<com.scheduleplan.data.remote.dto.ApiResponse<T>>): T? {
         if (!r.isSuccessful) {
             throw IOException("HTTP ${r.code()}")
@@ -42,12 +47,21 @@ class AiFeaturesRepository @Inject constructor(
         type: java.lang.reflect.Type,
         fetch: suspend () -> List<T>
     ): List<T> {
-        aiCacheDao.getJson(key)?.let { cached ->
-            runCatching { gson.fromJson<List<T>>(cached, type) }.getOrNull()?.let {
-                return it
-            }
+        val entity = aiCacheDao.get(key)
+        val cached = entity?.let { e ->
+            runCatching { gson.fromJson<List<T>>(e.json, type) }.getOrNull()
         }
-        return refreshList(key, type, fetch)
+        if (entity != null && System.currentTimeMillis() - entity.updatedAt < CACHE_TTL_MS) {
+            return cached ?: emptyList()
+        }
+        return try {
+            val data = fetch()
+            writeCache(key, data)
+            data
+        } catch (e: Exception) {
+            // 网络不可达：回退旧缓存（离线兜底），而不是把服务端更新永远挡在 App 外
+            cached ?: emptyList()
+        }
     }
 
     private suspend fun <T> refreshList(
@@ -74,12 +88,30 @@ class AiFeaturesRepository @Inject constructor(
         default: T,
         fetch: suspend () -> T
     ): T {
-        aiCacheDao.getJson(key)?.let { cached ->
-            runCatching { gson.fromJson<T>(cached, type) }.getOrNull()?.let {
-                return it
-            }
+        val entity = aiCacheDao.get(key)
+        val cached = entity?.let { e ->
+            runCatching { gson.fromJson<T>(e.json, type) }.getOrNull()
         }
-        return refreshObject(key, type, default, fetch)
+        if (entity != null && System.currentTimeMillis() - entity.updatedAt < CACHE_TTL_MS) {
+            return cached ?: default
+        }
+        return try {
+            val data = fetch()
+            writeCache(key, data)
+            data
+        } catch (e: Exception) {
+            cached ?: default
+        }
+    }
+
+    private suspend fun <T> writeCache(key: String, data: T) {
+        aiCacheDao.upsert(
+            AiCacheEntity(
+                key = key,
+                json = gson.toJson(data),
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     private suspend fun <T> refreshObject(

@@ -12,6 +12,9 @@ interface AiCacheDao {
     @Query("SELECT json FROM ai_cache WHERE `key` = :key")
     suspend fun getJson(key: String): String?
 
+    @Query("SELECT * FROM ai_cache WHERE `key` = :key")
+    suspend fun get(key: String): AiCacheEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: AiCacheEntity)
 

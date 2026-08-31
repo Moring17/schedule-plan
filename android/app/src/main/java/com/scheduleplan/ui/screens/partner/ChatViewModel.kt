@@ -79,8 +79,23 @@ class ChatViewModel @Inject constructor(
         }
     }
 
-    /** 后端存活探测（心跳状态接口含 DB 查询）。 */
-    suspend fun backendHealthy(): Boolean = aiFeaturesRepository.isBackendHealthy()
+    /** 后端存活探测（心跳状态接口含 DB 查询）。15 秒内复用结果——发送前不重复等待，
+     *  自愈循环的探测结果直接共享（后端关机时发送不再每次干等 3 秒）。 */
+    private var lastProbeAt = 0L
+    private var lastBackendUp = false
+
+    private suspend fun probeBackend(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastProbeAt < 15_000L) return lastBackendUp
+        val up = runCatching {
+            withTimeout(800) { aiFeaturesRepository.isBackendHealthy() }
+        }.getOrDefault(false)
+        lastProbeAt = now
+        lastBackendUp = up
+        return up
+    }
+
+    suspend fun backendHealthy(): Boolean = probeBackend()
 
     /** 后端恢复后：清错误、回到在线、重拉历史（流式中不打断）；顺手补录离线直连消息。 */
     fun recoverConnection() {
@@ -108,8 +123,12 @@ class ChatViewModel @Inject constructor(
             )
         }
         sendJob = viewModelScope.launch {
+            val tProbe0 = System.currentTimeMillis()
             val useDirect = shouldGoDirect()
-            android.util.Log.d("ChatFlow", "send useDirect=$useDirect text=$text")
+            android.util.Log.d(
+                "ChatFlow",
+                "send useDirect=$useDirect probeMs=${System.currentTimeMillis() - tProbe0} text=$text"
+            )
             _uiState.update { it.copy(direct = useDirect) }
             if (useDirect) {
                 sendViaDirect(text)
@@ -129,9 +148,8 @@ class ChatViewModel @Inject constructor(
             android.util.Log.d("ChatFlow", "direct disabled, go backend")
             return false
         }
-        return !runCatching {
-            withTimeout(3000) { aiFeaturesRepository.isBackendHealthy() }
-        }.getOrDefault(false)
+        // 探测走 probeBackend 缓存：后端离线时最多 800ms 判定，不再每次等 3 秒
+        return !probeBackend()
     }
 
     private suspend fun sendViaBackend(text: String) {
@@ -171,6 +189,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun sendViaDirect(text: String) {
+        val t0 = System.currentTimeMillis()
         val systemPrompt = try {
             offlinePromptBuilder.build()
         } catch (e: Exception) {
@@ -183,17 +202,26 @@ class ChatViewModel @Inject constructor(
             }
             return
         }
+        val t1 = System.currentTimeMillis()
+        android.util.Log.d("ChatFlow", "direct prompt build ms=${t1 - t0}")
         val content = StringBuilder()
         val thinking = StringBuilder()
         // 先取历史快照再落本地，刚发的这条只经 message 参数发给模型一次
         val history = repository.recentTurns()
+        val t2 = System.currentTimeMillis()
+        android.util.Log.d("ChatFlow", "direct history ms=${t2 - t1} turns=${history.size}")
         repository.insertMessage(role = "user", content = text, uploaded = false)
+        var firstEventAt = 0L
         repository.sendDirect(
             settings = directSettings,
             systemPrompt = systemPrompt,
             history = history,
             message = text
         ).collect { event ->
+            if (firstEventAt == 0L && event is AiEvent.Thinking) {
+                firstEventAt = System.currentTimeMillis()
+                android.util.Log.d("ChatFlow", "direct first thinking ms=${firstEventAt - t2}")
+            }
             when (event) {
                 is AiEvent.Thinking -> {
                     thinking.append(event.text)

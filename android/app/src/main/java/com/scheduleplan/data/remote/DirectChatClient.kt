@@ -135,7 +135,10 @@ class DirectChatClient @Inject constructor(
                 "model" to settings.model,
                 "messages" to messages,
                 "stream" to true,
-                "tools" to directTools.schemas
+                "tools" to directTools.schemas,
+                // 直连思考档位与后端在线一致用 medium：low 档 DeepSeek 基本不输出
+                // reasoning_content，思维链气泡/标签会消失（用户反馈"思维链修没了"）。
+                "reasoning_effort" to "medium"
             )
         ).toRequestBody("application/json".toMediaType())
 

@@ -18,7 +18,13 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 
 /** 计划块里的一行（纯数据，方便单测）。 */
-data class PlanLine(val time: String, val title: String, val status: String)
+data class PlanLine(
+    val time: String,
+    val title: String,
+    val status: String,
+    /** 已过开始时间仍未完成——AI 看到要标注"别催"，避免重复提醒。 */
+    val overdue: Boolean = false
+)
 
 /**
  * 离线直连的瘦身 system prompt：用 App 本地缓存拼出后端在线时同款结构的精简版。
@@ -76,7 +82,12 @@ object OfflinePromptRenderer {
 
         if (plans.isNotEmpty()) {
             append("\n\n【计划】今天与明天（$today）：\n")
-            append(plans.joinToString("\n") { "- ${it.time} ${it.title}（${it.status}）" })
+            append(plans.joinToString("\n") { line ->
+                val overdue = if (line.overdue) "（已过点，他自己知道，别催）" else ""
+                "- ${line.time} ${line.title}（${line.status}）$overdue"
+            })
+            // 重复提醒压制：计划块每次直连都注入，不抑制则 AI 每轮都提"该做了"
+            append("\n（这些安排已告知过；除非他主动问起或状态有变化，不要重复提醒或催促。）")
         }
 
         if (whispers.isNotEmpty()) {
@@ -135,19 +146,22 @@ class OfflinePromptBuilder @Inject constructor(
 
     suspend fun build(): String {
         // 角色卡导入可能残留 SillyTavern 占位符（与后端 build_system_prompt 同款兜底）
-        val persona = (runCatching { aiFeaturesRepository.getPersona() }
+        // 离线构建全部只读缓存（allowFetch=false）：缓存过期也绝不碰网络——否则每个
+        // 请求干等 connectTimeout（实测离线上下文组装 40 秒，直连"太慢"的元凶）。
+        val persona = (runCatching { aiFeaturesRepository.getPersona(allowFetch = false) }
             .getOrNull()?.takeIf { it.isNotBlank() }
             ?: readAsset("ai/persona.md"))
             .replace("{{user}}", "他").replace("{{char}}", "小棠")
         val rules = readAsset("ai/rules.md")
-        val profile = runCatching { aiFeaturesRepository.getUserProfile() }.getOrNull()
-        val memories = runCatching { aiFeaturesRepository.getMemories() }.getOrDefault(emptyList())
-        val whispers = runCatching { aiFeaturesRepository.getWhispers() }.getOrDefault(emptyList())
+        val profile = runCatching { aiFeaturesRepository.getUserProfile(allowFetch = false) }.getOrNull()
+        val memories = runCatching { aiFeaturesRepository.getMemories(allowFetch = false) }.getOrDefault(emptyList())
+        val whispers = runCatching { aiFeaturesRepository.getWhispers(allowFetch = false) }.getOrDefault(emptyList())
         val plans = runCatching { localPlanLines() }.getOrDefault(emptyList())
         val health = runCatching { gbHealthPreferences.state.first().snapshot }.getOrNull()
         val nowDt = java.time.LocalDateTime.now()
         val week = arrayOf("一", "二", "三", "四", "五", "六", "日")[nowDt.dayOfWeek.value - 1]
-        val now = "${nowDt.year}年${nowDt.monthValue}月${nowDt.dayOfMonth}日 星期$week ${nowDt.hour} 点"
+        val now = "${nowDt.year}年${nowDt.monthValue}月${nowDt.dayOfMonth}日 星期$week " +
+            "${nowDt.hour.toString().padStart(2, '0')}:${nowDt.minute.toString().padStart(2, '0')}"
 
         return OfflinePromptRenderer.render(
             persona = persona,
@@ -181,9 +195,24 @@ class OfflinePromptBuilder @Inject constructor(
         plan: com.scheduleplan.domain.model.Plan,
         day: LocalDate
     ) {
+        // 已完成/已取消的过滤掉——注入只会诱导 AI 反复提旧事
+        if (plan.status == com.scheduleplan.domain.model.PlanStatus.COMPLETED ||
+            plan.status == com.scheduleplan.domain.model.PlanStatus.CANCELLED
+        ) {
+            return
+        }
         val time = plan.startTime?.format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
             ?: day.format(DateTimeFormatter.ofPattern("MM-dd"))
-        add(PlanLine(time = time, title = plan.title, status = plan.status.label))
+        val overdue = plan.startTime != null &&
+            plan.startTime.isBefore(java.time.LocalDateTime.now())
+        add(
+            PlanLine(
+                time = time,
+                title = plan.title,
+                status = plan.status.label,
+                overdue = overdue
+            )
+        )
     }
 
     private fun readAsset(path: String): String =

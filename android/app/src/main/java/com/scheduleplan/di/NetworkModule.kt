@@ -25,10 +25,15 @@ object NetworkModule {
     @Singleton
     fun provideOkHttpClient(): OkHttpClient =
         OkHttpClient.Builder()
-            .addInterceptor(HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BODY
-            })
-            .connectTimeout(10, TimeUnit.SECONDS)
+            .addInterceptor(
+                HttpLoggingInterceptor().apply {
+                    // BODY 级会把整个 SSE 响应体逐块记录，直连/流式被明显拖慢——降为 BASIC
+                    level = HttpLoggingInterceptor.Level.BASIC
+                }
+            )
+            // 3s：离线路径（缓存过期 fetch / 补录 import）快速失败，不再干等 10 秒；
+            // 在线局域网 3s 足够；DeepSeek 直连 client 单独覆盖 15s 不受影响
+            .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .build()

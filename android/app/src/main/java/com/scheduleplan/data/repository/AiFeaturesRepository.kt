@@ -43,9 +43,12 @@ class AiFeaturesRepository @Inject constructor(
         return r.body()?.data
     }
 
+    // 注意：allowFetch 必须放在 fetch 之前——trailing lambda 绑定最后一个参数，
+    // 否则所有旧调用 `cacheOrFetchList(k, t) { ... }` 的 lambda 会被塞给 Boolean。
     private suspend fun <T> cacheOrFetchList(
         key: String,
         type: java.lang.reflect.Type,
+        allowFetch: Boolean = true,
         fetch: suspend () -> List<T>
     ): List<T> {
         val entity = aiCacheDao.get(key)
@@ -53,6 +56,11 @@ class AiFeaturesRepository @Inject constructor(
             runCatching { gson.fromJson<List<T>>(e.json, type) }.getOrNull()
         }
         if (entity != null && System.currentTimeMillis() - entity.updatedAt < CACHE_TTL_MS) {
+            return cached ?: emptyList()
+        }
+        if (!allowFetch) {
+            // 离线构建（OfflinePromptBuilder）：缓存过期也绝不碰网络——否则每个请求
+            // 干等 connectTimeout（实测 40 秒），直连对话"太慢"的元凶
             return cached ?: emptyList()
         }
         return try {
@@ -87,6 +95,7 @@ class AiFeaturesRepository @Inject constructor(
         key: String,
         type: java.lang.reflect.Type,
         default: T,
+        allowFetch: Boolean = true,
         fetch: suspend () -> T
     ): T {
         val entity = aiCacheDao.get(key)
@@ -94,6 +103,10 @@ class AiFeaturesRepository @Inject constructor(
             runCatching { gson.fromJson<T>(e.json, type) }.getOrNull()
         }
         if (entity != null && System.currentTimeMillis() - entity.updatedAt < CACHE_TTL_MS) {
+            return cached ?: default
+        }
+        if (!allowFetch) {
+            // 离线构建：缓存过期也绝不碰网络（见 cacheOrFetchList 注释）
             return cached ?: default
         }
         return try {
@@ -134,10 +147,12 @@ class AiFeaturesRepository @Inject constructor(
         default
     }
 
-    suspend fun getWhispers(): List<WhisperItem> = cacheOrFetchList(
+    suspend fun getWhispers(allowFetch: Boolean = true): List<WhisperItem> = cacheOrFetchList(
         "whispers",
-        object : TypeToken<List<WhisperItem>>() {}.type
-    ) { unwrap(api.getWhispers()).orEmpty() }
+        object : TypeToken<List<WhisperItem>>() {}.type,
+        allowFetch = allowFetch,
+        fetch = { unwrap(api.getWhispers()).orEmpty() }
+    )
 
     suspend fun refreshWhispers(): List<WhisperItem> = refreshList(
         "whispers",
@@ -347,10 +362,12 @@ class AiFeaturesRepository @Inject constructor(
         )
     }
 
-    suspend fun getMemories(): List<MemoryItemDto> = cacheOrFetchList(
+    suspend fun getMemories(allowFetch: Boolean = true): List<MemoryItemDto> = cacheOrFetchList(
         "memories",
-        object : TypeToken<List<MemoryItemDto>>() {}.type
-    ) { unwrap(api.getMemories()).orEmpty() }
+        object : TypeToken<List<MemoryItemDto>>() {}.type,
+        allowFetch = allowFetch,
+        fetch = { unwrap(api.getMemories()).orEmpty() }
+    )
 
     suspend fun refreshMemories(): List<MemoryItemDto> = refreshList(
         "memories",
@@ -365,11 +382,13 @@ class AiFeaturesRepository @Inject constructor(
         api.deleteMemory(id)
     }
 
-    suspend fun getPersona(): String = cacheOrFetchObject(
+    suspend fun getPersona(allowFetch: Boolean = true): String = cacheOrFetchObject(
         "persona",
         String::class.java,
-        ""
-    ) { unwrap(api.getPersona())?.content ?: "" }
+        "",
+        allowFetch = allowFetch,
+        fetch = { unwrap(api.getPersona())?.content ?: "" }
+    )
 
     suspend fun refreshPersona(): String = refreshObject(
         "persona",
@@ -403,11 +422,13 @@ class AiFeaturesRepository @Inject constructor(
     suspend fun getNotifications(since: Long = 0): List<AiNotificationItem> =
         unwrap(api.getNotifications(since)).orEmpty()
 
-    suspend fun getUserProfile(): UserProfileData = cacheOrFetchObject(
+    suspend fun getUserProfile(allowFetch: Boolean = true): UserProfileData = cacheOrFetchObject(
         "user_profile",
         UserProfileData::class.java,
-        UserProfileData()
-    ) { unwrap(api.getUserProfile()) ?: UserProfileData() }
+        UserProfileData(),
+        allowFetch = allowFetch,
+        fetch = { unwrap(api.getUserProfile()) ?: UserProfileData() }
+    )
 
     suspend fun refreshUserProfile(): UserProfileData = refreshObject(
         "user_profile",

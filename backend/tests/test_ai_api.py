@@ -228,6 +228,57 @@ def test_history_import_dedup(client: TestClient) -> None:
     assert contents == ["离线测试消息一", "离线测试回复一"]
 
 
+def test_history_import_dedup_window_eviction(client: TestClient) -> None:
+    """4.41 双写回归：重传批次被后端新消息挤出旧实现的「尾部 N 条窗口」后仍不重复。"""
+    import pymysql
+
+    from app.config import get_settings
+
+    s = get_settings()
+    conn = pymysql.connect(
+        host=s.MYSQL_HOST,
+        port=s.MYSQL_PORT,
+        user=s.MYSQL_USER,
+        password=s.MYSQL_PASSWORD,
+        database=s.MYSQL_DATABASE,
+        connect_timeout=3,
+    )
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ai_messages WHERE session_id = %s", ("test-import",))
+        conn.commit()
+    finally:
+        conn.close()
+
+    offline_batch = {
+        "session_id": "test-import",
+        "messages": [
+            {"role": "user", "content": "被挤出的直连消息", "created_at": "2026-08-29T15:00:00"},
+            {"role": "assistant", "content": "被挤出的直连回复", "created_at": "2026-08-29T15:00:05"},
+        ],
+    }
+    r = client.post("/api/v1/ai/history/import", json=offline_batch)
+    assert r.json()["data"] == {"imported": 2, "received": 2}
+
+    # 中间夹入一批新消息（模拟补录之间发生了在线对话），把直连批次挤出「尾部 2 条」窗口
+    newer = {
+        "session_id": "test-import",
+        "messages": [
+            {"role": "user", "content": "后来的在线消息甲", "created_at": "2026-08-29T16:00:00"},
+            {"role": "assistant", "content": "后来的在线回复乙", "created_at": "2026-08-29T16:00:05"},
+        ],
+    }
+    client.post("/api/v1/ai/history/import", json=newer)
+
+    # 整段重传原直连批次：4.41 修复前会重插 2 条（窗口装不下），修复后应 0
+    r = client.post("/api/v1/ai/history/import", json=offline_batch)
+    assert r.json()["data"]["imported"] == 0
+
+    r = client.get("/api/v1/ai/history", params={"session_id": "test-import"})
+    contents = [m["content"] for m in r.json()["data"]]
+    assert contents.count("被挤出的直连消息") == 1, "重传后不得双写"
+
+
 def test_heartbeat_status_and_switch(client: TestClient) -> None:
     r = client.get("/api/v1/ai/heartbeat")
     assert r.status_code == 200

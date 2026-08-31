@@ -114,36 +114,50 @@ async def import_history(
 ) -> dict:
     """离线直连消息补录：按提交顺序追加进会话历史（不触发 AI 回复）。
 
-    幂等：同 session 下与最后一条消息 content+role 完全相同的连续片段只补差异部分，
-    便于 App 端在网络恢复后整段重传。
+    幂等（4.41 双写修复）：键 = (role, content, created_at) 对**全会话**精确去重，
+    不再只看尾部 N 条——旧实现「最后 N 条窗口」在两次补录之间夹入任何新消息
+    （如在线对话）就会把已补录的批次挤出窗口，重传再插一遍，滚雪球式双写。
+    同一秒内同角色同内容的两条消息视为同一条（真人场景概率≈0，合并无损失）。
     """
-    existing = (
+    rows = (
         await db.execute(
-            select(AiMessage)
-            .where(AiMessage.session_id == payload.session_id)
-            .order_by(AiMessage.id.desc())
-            .limit(len(payload.messages))
+            select(AiMessage).where(AiMessage.session_id == payload.session_id)
         )
     ).scalars().all()
-    existing_keys = {(m.role, m.content) for m in existing}
+    existing_keys = {
+        (m.role, m.content, m.created_at.isoformat(timespec="seconds") if m.created_at else "")
+        for m in rows
+    }
+    # 别名键：App 端补录恒带时间戳；无时间戳的提交按内容匹配（仅异常路径会走到）
+    existing_keys |= {(m.role, m.content, "") for m in rows}
 
     imported = 0
     for item in payload.messages:
-        if (item.role, item.content) in existing_keys:
-            continue
-        created = None
+        created: datetime | None = None
         if item.created_at:
             try:
                 created = datetime.fromisoformat(item.created_at)
             except ValueError:
                 created = None
+        key = (
+            item.role,
+            item.content,
+            created.isoformat(timespec="seconds") if created else "",
+        )
+        if key in existing_keys:
+            continue
+        actual = created or datetime.now()
+        existing_keys.add(key)
+        if created is None:
+            # 无时间戳的项按插入时刻落库；同时登记「无时间别名键」，重传才稳命中
+            existing_keys.add((item.role, item.content, actual.isoformat(timespec="seconds")))
         db.add(
             AiMessage(
                 session_id=payload.session_id,
                 role=item.role,
                 content=item.content,
                 thinking=item.thinking,
-                created_at=created or datetime.now(),
+                created_at=actual,
             )
         )
         imported += 1

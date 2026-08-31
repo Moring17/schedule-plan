@@ -147,6 +147,24 @@ async def _health_block(db: AsyncSession, today: date) -> str:
     )
 
 
+def _msg_stamp(ts: datetime, prev_ts: datetime | None, prev_date: date | None) -> str | None:
+    """历史消息的时间标注：只有需要时才标，控制 token 增量。
+
+    规则（AI 从【当前时间】锚点就能推断"刚才"，无需每条都标）：
+    - 第一条消息：必标 `MM-DD HH:mm`（没有前文可推断时刻）；
+    - 跨天（日期变化）：标 `MM-DD HH:mm`（AI 要知道是"前一天"）；
+    - 与上一条间隔 > 60 分钟：当天内标 `HH:mm`（AI 要知道是"几小时前"）；
+    - 否则不标（连续对话，省 token 也保前缀缓存稳定）。
+    """
+    if prev_ts is None:
+        return ts.strftime("%m-%d %H:%M")
+    if ts.date() != (prev_date or prev_ts.date()):
+        return ts.strftime("%m-%d %H:%M")
+    if (ts - prev_ts).total_seconds() > 60 * 60:
+        return ts.strftime("%H:%M")
+    return None
+
+
 async def _history_messages(db: AsyncSession, session_id: str, limit: int = 15) -> list[dict]:
     rows = (
         await db.execute(
@@ -157,9 +175,21 @@ async def _history_messages(db: AsyncSession, session_id: str, limit: int = 15) 
         )
     ).scalars().all()
     messages = []
+    prev_ts: datetime | None = None
+    prev_date: date | None = None
     for m in reversed(rows):
         if m.role in {"user", "assistant"}:
-            messages.append({"role": m.role, "content": m.content or ""})
+            content = m.content or ""
+            # 只给 user 消息标注时间（assistant 回复紧跟其 user，不需要）；
+            # 间隔标注：第一条 / 跨天 / 间隔>60min 才带，token 增量最小化。
+            if m.role == "user" and m.created_at is not None:
+                stamp = _msg_stamp(m.created_at, prev_ts, prev_date)
+                if stamp:
+                    content = f"[{stamp}] {content}"
+            messages.append({"role": m.role, "content": content})
+            if m.created_at is not None:
+                prev_ts = m.created_at
+                prev_date = m.created_at.date()
     return messages
 
 

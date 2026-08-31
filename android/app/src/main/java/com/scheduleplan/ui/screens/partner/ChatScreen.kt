@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.scheduleplan.data.ai.MessageTimeStamp
 import com.scheduleplan.data.prefs.AvatarFrame
 import com.scheduleplan.data.prefs.ThinkingStyle
 import com.scheduleplan.data.prefs.ThemeSettings
@@ -195,11 +196,23 @@ fun ChatScreen(
                 if (state.messages.isEmpty() && state.streaming == null) {
                     item { EmptyHint() }
                 }
-                items(state.messages, key = { it.id }) { message ->
-                    MessageBubble(message, themeSettings)
+                itemsIndexed(state.messages, key = { _, it -> it.id }) { index, message ->
+                    val prevTs = state.messages.getOrNull(index - 1)?.createdAt ?: 0L
+                    MessageBubble(
+                        message = message,
+                        themeSettings = themeSettings,
+                        showTimeLabel = MessageTimeStamp.uiLabel(message.createdAt, prevTs)
+                    )
                 }
                 state.streaming?.let { streaming ->
-                    item(key = "streaming") { MessageBubble(streaming, themeSettings) }
+                    val prevTs = state.messages.lastOrNull()?.createdAt ?: 0L
+                    item(key = "streaming") {
+                        MessageBubble(
+                            streaming,
+                            themeSettings,
+                            showTimeLabel = MessageTimeStamp.uiLabel(streaming.createdAt, prevTs)
+                        )
+                    }
                 }
                 if (state.connection == ChatConnection.STREAMING &&
                     state.streaming == null &&
@@ -320,47 +333,62 @@ private fun EmptyHint() {
 @Composable
 private fun MessageBubble(
     message: ChatMessageUi,
-    themeSettings: ThemeSettings
+    themeSettings: ThemeSettings,
+    showTimeLabel: String? = null
 ) {
     val isUser = message.role == "user"
     val maxBubbleWidth = LocalConfiguration.current.screenWidthDp.dp * 2f / 3f
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.Top
-    ) {
-        if (!isUser) {
-            AiAvatar(themeSettings.avatarFrame)
-            Spacer(Modifier.width(8.dp))
+    Column(modifier = Modifier.fillMaxWidth()) {
+        // 微信式时间标签：第一条 / 间隔 > 5 分钟 / 跨天时，居中显示在气泡上方
+        showTimeLabel?.let { label ->
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
-        Surface(
-            modifier = Modifier
-                .wrapContentWidth()
-                .widthIn(max = maxBubbleWidth)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 16.dp,
-                        topEnd = 16.dp,
-                        bottomStart = if (isUser) 16.dp else 4.dp,
-                        bottomEnd = if (isUser) 4.dp else 16.dp
-                    )
-                ),
-            color = if (isUser) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = themeSettings.bubbleOpacity)
-            } else {
-                // 助手气泡默认比用户侧略透（0.72 倍率），滑杆 100% 时即旧版观感
-                MaterialTheme.colorScheme.surfaceVariant.copy(
-                    alpha = (themeSettings.bubbleOpacity * 0.72f).coerceIn(0f, 1f)
-                )
-            },
-            tonalElevation = 1.dp
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Top
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                ThinkingSection(message.thinking, themeSettings.thinkingStyle)
-                Text(
-                    text = message.content.ifBlank { "…" },
-                    style = MaterialTheme.typography.bodyMedium
-                )
+            if (!isUser) {
+                AiAvatar(themeSettings.avatarFrame)
+                Spacer(Modifier.width(8.dp))
+            }
+            Surface(
+                modifier = Modifier
+                    .wrapContentWidth()
+                    .widthIn(max = maxBubbleWidth)
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = 16.dp,
+                            topEnd = 16.dp,
+                            bottomStart = if (isUser) 16.dp else 4.dp,
+                            bottomEnd = if (isUser) 4.dp else 16.dp
+                        )
+                    ),
+                color = if (isUser) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = themeSettings.bubbleOpacity)
+                } else {
+                    // 助手气泡默认比用户侧略透（0.72 倍率），滑杆 100% 时即旧版观感
+                    MaterialTheme.colorScheme.surfaceVariant.copy(
+                        alpha = (themeSettings.bubbleOpacity * 0.72f).coerceIn(0f, 1f)
+                    )
+                },
+                tonalElevation = 1.dp
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    ThinkingSection(message.thinking, themeSettings.thinkingStyle)
+                    Text(
+                        text = message.content.ifBlank { "…" },
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
         }
     }

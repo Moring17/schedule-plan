@@ -57,7 +57,8 @@ class ChatViewModel @Inject constructor(
                                 id = it.id,
                                 role = it.role,
                                 content = it.content,
-                                thinking = it.thinking
+                                thinking = it.thinking,
+                                createdAt = it.createdAt
                             )
                         }
                     )
@@ -261,7 +262,8 @@ class ChatViewModel @Inject constructor(
                     id = 0,
                     role = "assistant",
                     content = content,
-                    thinking = thinking.ifBlank { null }
+                    thinking = thinking.ifBlank { null },
+                    createdAt = System.currentTimeMillis()
                 ),
                 toolStatus = null
             )

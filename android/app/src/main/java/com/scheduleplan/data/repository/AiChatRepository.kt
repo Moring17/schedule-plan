@@ -1,6 +1,7 @@
 package com.scheduleplan.data.repository
 
 import androidx.room.withTransaction
+import com.scheduleplan.data.ai.MessageTimeStamp
 import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.entity.AiMessageEntity
@@ -53,7 +54,9 @@ class AiChatRepository @Inject constructor(
                             role = item.role,
                             content = item.content,
                             thinking = item.thinking,
-                            createdAt = System.currentTimeMillis()
+                            // 服务端 created_at 是 naive 本地墙钟（在线=NOW()、补录 4.43 起同基准），
+                            // 必须按本地时区解析回 epoch——否则历史时间显示差 8 小时。
+                            createdAt = parseServerTs(item.createdAt) ?: System.currentTimeMillis()
                         )
                     )
                 }
@@ -141,9 +144,32 @@ class AiChatRepository @Inject constructor(
             message = message
         )
 
-    /** 直连请求用的最近历史（时间正序，不含刚发的这条）。 */
-    suspend fun recentTurns(limit: Int = 20): List<ChatTurn> =
-        aiMessageDao.getRecent(SESSION_ID, limit).reversed().map {
-            ChatTurn(role = it.role, content = it.content)
+    /** 直连请求用的最近历史（时间正序，不含刚发的这条）。
+     *  给 user 消息带间隔时间标注（与后端 _msg_stamp 同款：第一条/跨天/间隔>1h 才标），
+     *  让离线 AI 也知道消息发生的时刻，token 增量最小化。 */
+    suspend fun recentTurns(limit: Int = 20): List<ChatTurn> {
+        val rows = aiMessageDao.getRecent(SESSION_ID, limit).reversed()
+        var prevTs = 0L
+        return rows.map { m ->
+            val content = if (m.role == "user") {
+                val stamp = MessageTimeStamp.aiStamp(m.createdAt, prevTs)
+                if (stamp != null) "[$stamp] ${m.content}" else m.content
+            } else {
+                m.content
+            }
+            prevTs = m.createdAt
+            ChatTurn(role = m.role, content = content)
         }
+    }
+
+    /** 服务端 /history 的 created_at：naive **本地墙钟** isoformat（如 "2026-08-31T19:15:49"）。
+     *  服务端在线消息=MySQL NOW() 本地墙钟、补录消息 4.43 起也统一存本地墙钟——
+     *  必须按本机时区解析回 epoch，否则本地显示差 8 小时（"回复显示明天凌晨三点"）。 */
+    private fun parseServerTs(s: String?): Long? = try {
+        if (s.isNullOrBlank()) null
+        else java.time.LocalDateTime.parse(s)
+            .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+    } catch (e: Exception) {
+        null
+    }
 }

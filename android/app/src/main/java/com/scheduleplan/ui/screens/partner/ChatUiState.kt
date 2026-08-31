@@ -4,7 +4,9 @@ data class ChatMessageUi(
     val id: Long,
     val role: String,
     val content: String,
-    val thinking: String? = null
+    val thinking: String? = null,
+    /** 消息时间（epoch ms，UTC 基准）。本地直连/在线=创建时刻；服务端历史=按 UTC 解析的落库时间。 */
+    val createdAt: Long = 0L
 )
 
 enum class ChatConnection {

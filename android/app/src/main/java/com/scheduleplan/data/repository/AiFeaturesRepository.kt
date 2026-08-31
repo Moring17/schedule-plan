@@ -13,6 +13,7 @@ import com.scheduleplan.data.remote.dto.HeartbeatTriggerResult
 import com.scheduleplan.data.remote.dto.HerDiaryItem
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.NightNoteItem
+import com.scheduleplan.data.remote.dto.PushTestResult
 import com.scheduleplan.data.remote.dto.QuoteItem
 import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.remote.dto.WhisperItem

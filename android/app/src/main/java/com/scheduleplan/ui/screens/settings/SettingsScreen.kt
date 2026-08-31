@@ -454,8 +454,8 @@ fun SettingsScreen(
                             onCheckedChange = viewModel::setPush
                         )
                         val channelText = when {
-                            state.provider == "ntfy" && state.topicConfigured ->
-                                "通道：ntfy（已配置，订阅对应主题即可收到）"
+                            state.provider == "ntfy" && !state.topic.isNullOrBlank() ->
+                                "通道：ntfy，主题 ${state.topic}\n手机装 ntfy App，订阅该主题即可收到"
                             state.provider == "ntfy" ->
                                 "通道：ntfy（主题未配置）"
                             else ->
@@ -466,6 +466,18 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (state.provider == "ntfy" && !state.topic.isNullOrBlank()) {
+                            TextButton(onClick = viewModel::testPush) {
+                                Text("发送测试推送")
+                            }
+                            state.pushTestResult?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }

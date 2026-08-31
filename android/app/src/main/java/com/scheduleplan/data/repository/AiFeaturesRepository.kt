@@ -396,6 +396,9 @@ class AiFeaturesRepository @Inject constructor(
     suspend fun triggerHeartbeat(): HeartbeatTriggerResult? =
         unwrap(api.triggerHeartbeat())
 
+    suspend fun testPush(): PushTestResult? =
+        unwrap(api.testPush())
+
     suspend fun getNotifications(since: Long = 0): List<AiNotificationItem> =
         unwrap(api.getNotifications(since)).orEmpty()
 

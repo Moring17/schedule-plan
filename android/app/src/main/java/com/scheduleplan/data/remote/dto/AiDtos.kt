@@ -94,7 +94,8 @@ data class HeartbeatStatus(
     @SerializedName("max") val max: Int = 2,
     @SerializedName("last_at") val lastAt: String? = null,
     @SerializedName("provider") val provider: String? = null,
-    @SerializedName("topic_configured") val topicConfigured: Boolean = false
+    @SerializedName("topic_configured") val topicConfigured: Boolean = false,
+    @SerializedName("topic") val topic: String? = null
 )
 
 data class HeartbeatTriggerResult(
@@ -103,6 +104,13 @@ data class HeartbeatTriggerResult(
     @SerializedName("night_id") val nightId: String? = null,
     @SerializedName("count") val count: Int? = null,
     @SerializedName("message") val message: String? = null
+)
+
+data class PushTestResult(
+    @SerializedName("id") val id: Long = 0,
+    @SerializedName("delivered") val delivered: Boolean = false,
+    @SerializedName("provider") val provider: String? = null,
+    @SerializedName("topic") val topic: String? = null
 )
 
 data class AiNotificationItem(

@@ -43,7 +43,9 @@ data class SettingsUiState(
     val lastAt: String? = null,
     val provider: String? = null,
     val topicConfigured: Boolean = false,
+    val topic: String? = null,
     val testResult: String? = null,
+    val pushTestResult: String? = null,
     val syncState: SyncState = SyncState(),
     val syncing: Boolean = false,
     val directKeyDraft: String = "",
@@ -113,6 +115,7 @@ class SettingsViewModel @Inject constructor(
                             lastAt = st?.lastAt,
                             provider = st?.provider,
                             topicConfigured = st?.topicConfigured ?: false,
+                            topic = st?.topic,
                             syncState = sync,
                             error = null
                         )
@@ -179,6 +182,27 @@ class SettingsViewModel @Inject constructor(
                 }
                 .onFailure { e -> _uiState.update { it.copy(error = e.message) } }
             load()
+        }
+    }
+
+    fun testPush() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(pushTestResult = "发送中…") }
+            runCatching { aiFeaturesRepository.testPush() }
+                .onSuccess { r ->
+                    _uiState.update {
+                        it.copy(
+                            pushTestResult = when {
+                                r?.delivered == true -> "测试推送已发出，看下 ntfy App 收到没"
+                                r?.provider == "none" -> "通道未配置，服务端只落库"
+                                else -> "发送失败，检查服务端日志与网络"
+                            }
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    _uiState.update { it.copy(pushTestResult = null, error = e.message) }
+                }
         }
     }
 

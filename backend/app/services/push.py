@@ -32,14 +32,19 @@ class NtfyProvider:
         self.topic = topic.strip("/")
 
     async def send(self, title: str, body: str) -> bool:
-        url = f"{self.base_url}/{self.topic}"
-        headers = {"Title": title[:200], "Priority": "default"}
+        # JSON 发布（而非 Title header）：header 只允许 latin-1，中文标题会炸
+        # ascii codec 错误；JSON body 原生支持 Unicode。
+        url = self.base_url
+        payload = {
+            "topic": self.topic,
+            "title": title[:200],
+            "message": body,
+            "priority": 3,  # default
+        }
         timeout = httpx.Timeout(15.0, connect=8.0)
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:
-                resp = await client.post(
-                    url, content=body.encode("utf-8"), headers=headers
-                )
+                resp = await client.post(url, json=payload)
             return resp.status_code in (200, 201, 202)
         except Exception as exc:  # 推送失败不影响主链路
             logger.warning("ntfy 推送失败: %s", exc)

@@ -18,7 +18,7 @@ from app.ai.heartbeat import (
 from app.ai.memory import remember
 from app.config import get_settings
 from app.database import get_db
-from app.services.push import set_push_on
+from app.services.push import get_push_provider, push_notification, set_push_on
 from app.models.ai import (
     AiMessage,
     AiNotification,
@@ -325,6 +325,34 @@ async def register_push_token(
     return success(message="推送 token 已注册")
 
 
+@router.post("/push/test")
+async def push_test(db: AsyncSession = Depends(get_db)) -> dict:
+    """验收端点：真发一条测试推送（force 跳过总开关，落库照常）。
+
+    delivered=false 的两种情形靠 provider 字段区分：
+    通道未配置（provider=none）或 ntfy 发送失败（网络/服务端拒绝）。
+    """
+    s = get_settings()
+    provider = get_push_provider()
+    note = await push_notification(
+        db,
+        "test",
+        "测试推送",
+        "这是小棠后端的测试推送——收到这条，说明夜里便条的链路是通的。",
+        force=True,
+    )
+    delivered = note.delivered_at is not None
+    return success(
+        data={
+            "id": note.id,
+            "delivered": delivered,
+            "provider": s.PUSH_PROVIDER if provider is not None else "none",
+            "topic": s.NTFY_TOPIC if provider is not None else "",
+        },
+        message="测试推送已送达" if delivered else "推送未送达（通道未配置或发送失败）",
+    )
+
+
 @router.get("/heartbeat")
 async def heartbeat_status(db: AsyncSession = Depends(get_db)) -> dict:
     st = await heartbeat_state(db)
@@ -338,6 +366,7 @@ async def heartbeat_status(db: AsyncSession = Depends(get_db)) -> dict:
             "last_at": st["last_at"].isoformat() if st["last_at"] else None,
             "provider": s.PUSH_PROVIDER,
             "topic_configured": bool(s.NTFY_TOPIC),
+            "topic": s.NTFY_TOPIC if s.PUSH_PROVIDER == "ntfy" and s.NTFY_TOPIC else "",
         },
         message="获取心跳状态成功",
     )

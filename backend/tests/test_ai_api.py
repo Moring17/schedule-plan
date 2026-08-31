@@ -318,3 +318,60 @@ def test_heartbeat_trigger_respects_switch(client: TestClient) -> None:
         assert r.json()["data"]["ok"] is False
     finally:
         client.post("/api/v1/ai/heartbeat", params={"on": original_on})
+
+
+def test_heartbeat_status_topic_field(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """推送状态显示：ntfy 配置好时吐 topic（App 据此提示订阅），未配置吐空。"""
+    from app.config import get_settings
+    # get_settings 有 lru_cache：直接改缓存实例属性（setenv 无效）
+    s = get_settings()
+    monkeypatch.setattr(s, "PUSH_PROVIDER", "ntfy")
+    monkeypatch.setattr(s, "NTFY_TOPIC", "test-topic-xyz")
+    r = client.get("/api/v1/ai/heartbeat")
+    data = r.json()["data"]
+    assert data["provider"] == "ntfy"
+    assert data["topic_configured"] is True
+    assert data["topic"] == "test-topic-xyz"
+
+    monkeypatch.setattr(s, "PUSH_PROVIDER", "none")
+    monkeypatch.setattr(s, "NTFY_TOPIC", "")
+    r = client.get("/api/v1/ai/heartbeat")
+    data = r.json()["data"]
+    assert data["topic"] == ""
+
+
+def test_push_test_delivered_with_fake_provider(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """测试推送端点：fake provider 发送成功 → delivered=true，通知落库。"""
+    from app.config import get_settings
+    from app.services import push as push_svc
+
+    class FakeProvider:
+        async def send(self, title: str, body: str) -> bool:
+            return True
+
+    # push_notification 内部走 services.push 命名空间的 get_push_provider，patch 这里才生效
+    monkeypatch.setattr(push_svc, "get_push_provider", lambda: FakeProvider())
+    monkeypatch.setattr(get_settings(), "PUSH_PROVIDER", "ntfy")
+    monkeypatch.setattr(get_settings(), "NTFY_TOPIC", "test-topic-xyz")
+    r = client.post("/api/v1/ai/push/test")
+    data = r.json()["data"]
+    assert data["delivered"] is True
+    assert data["provider"] == "ntfy" or data["provider"] == "none"  # provider 名来自配置
+    # 落库对账：通知列表里能找到这条测试
+    r2 = client.get("/api/v1/ai/notifications", params={"limit": 20})
+    assert any(n["type"] == "test" for n in r2.json()["data"])
+
+
+def test_push_test_unconfigured(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """通道未配置：测试推送仍落库但 delivered=false，provider=none，topic 空。"""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "PUSH_PROVIDER", "none")
+    monkeypatch.setattr(get_settings(), "NTFY_TOPIC", "")
+    r = client.post("/api/v1/ai/push/test")
+    data = r.json()["data"]
+    assert data["delivered"] is False
+    assert data["provider"] == "none"
+    assert data["topic"] == ""

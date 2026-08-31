@@ -146,6 +146,9 @@ class MemoryItem(TimestampMixin, Base):
     access_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_access_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # 向量检索（第六期）：JSON float 数组 + 生成模型标记；NULL = 未向量化（降级词面检索）
+    embedding: Mapped[str | None] = mapped_column(Text, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class ConversationSummary(TimestampMixin, Base):

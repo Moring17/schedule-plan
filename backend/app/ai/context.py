@@ -235,14 +235,19 @@ def _time_block() -> str:
     )
 
 
-async def build_system_prompt(db: AsyncSession, session_id: str) -> str:
-    """组装系统提示：persona + 规矩 + 记忆 + 生活数据 + 摘要。"""
+async def build_system_prompt(
+    db: AsyncSession, session_id: str, query: str | None = None
+) -> str:
+    """组装系统提示：persona + 规矩 + 记忆 + 生活数据 + 摘要。
+
+    query = 用户最新消息，让记忆检索感知"现在正聊什么"（§12.2-1）。
+    """
     today = date.today()
     blocks = [
         await load_persona(db),
         load_rules(),
         await _user_profile_block(db),
-        await memory_block(db, limit=8),
+        await memory_block(db, query=query, limit=8),
         await _plans_block(db, today),
         await _whispers_block(db),
         await _calendar_block(db, today),
@@ -253,6 +258,8 @@ async def build_system_prompt(db: AsyncSession, session_id: str) -> str:
         _time_block(),
     ]
     prompt = "\n\n".join(b for b in blocks if b)
+    # 角色卡导入残留的 SillyTavern 占位符兜底（{{user}} 用户 / {{char}} 伴侣名）
+    prompt = prompt.replace("{{user}}", "他").replace("{{char}}", "小棠")
 
     budget_chars = get_settings().AI_CONTEXT_TOKEN_BUDGET * 2
     if len(prompt) <= budget_chars:

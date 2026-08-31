@@ -198,7 +198,7 @@ async def create_memory(
     payload: MemoryCreate,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    item = await remember(
+    item, created = await remember(
         db,
         payload.content,
         type_=payload.type,
@@ -207,7 +207,7 @@ async def create_memory(
         ref_date=payload.ref_date,
         source="user",
     )
-    return success(data={"id": item.id}, message="记忆已保存")
+    return success(data={"id": item.id}, message="记忆已保存" if created else "这条记忆已存在")
 
 
 @router.delete("/memories/{memory_id}")
@@ -668,3 +668,45 @@ async def remove_quote(
     await db.execute(delete(DiaryQuote).where(DiaryQuote.id == quote_id))
     await db.commit()
     return success(message="摘录已删除")
+
+
+# ---------- 记忆库备份与读档 ----------
+
+
+@router.get("/backups")
+async def backups_list() -> dict:
+    """备份目录内快照列表（新→旧）；未配置目录返回空。"""
+    from app.services.backup import list_backups
+
+    return success(data=list_backups(), message="获取备份列表成功")
+
+
+@router.post("/backups/run")
+async def backups_run(db: AsyncSession = Depends(get_db)) -> dict:
+    """立即做一份快照（手动触发；TF 卡插上即可备）。"""
+    from app.services.backup import create_backup
+
+    result = await create_backup(db)
+    if not result.get("ok"):
+        return success(data=result, message=result.get("reason", "备份未执行"))
+    return success(data=result, message="备份完成")
+
+
+@router.post("/backups/restore")
+async def backups_restore(
+    filename: str = Query(min_length=1, max_length=200),
+    confirm: str = Query(min_length=1, max_length=20),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """读档：整库回滚 AI 域到指定快照。confirm 必须为 REPLACE（防误触）。
+
+    恢复前自动做一份 pre_restore 快照，回滚错了还能再滚回来。
+    """
+    if confirm != "REPLACE":
+        raise HTTPException(status_code=400, detail="confirm 必须为 REPLACE")
+    from app.services.backup import restore_backup
+
+    result = await restore_backup(db, filename)
+    if not result.get("ok"):
+        return success(data=result, message=result.get("reason", "恢复未执行"))
+    return success(data=result, message="读档完成")

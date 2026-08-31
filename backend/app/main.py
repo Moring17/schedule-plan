@@ -12,7 +12,9 @@ from sqlalchemy import text
 from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
 from app.ai.heartbeat import run_heartbeat
+from app.ai.memory import backfill_embeddings
 from app.routers import ai, plans, stats, sync, tags
+from app.services.backup import backup_if_due
 from app.services.push import redeliver_pending
 
 settings = get_settings()
@@ -47,6 +49,41 @@ async def lifespan(_: FastAPI):
             coalesce=True,
             misfire_grace_time=30,
         )
+
+        async def backup_tick() -> None:
+            """冷备份到期检查（距上次 ≥ AI_BACKUP_HOURS 才写快照；未配置 TF 卡目录则静默跳过）。"""
+            async with AsyncSessionLocal() as db:
+                try:
+                    result = await backup_if_due(db)
+                    if result.get("ok") is False and "未到期" not in result.get("reason", "") \
+                            and "未配置" not in result.get("reason", ""):
+                        logger.info("记忆库备份：%s", result.get("reason") or result)
+                except Exception:
+                    logger.exception("记忆库备份任务异常")
+
+        # 启动即检查一次（PC 每天开机，开机后尽快补上当天的快照），此后每 6 小时复查
+        scheduler.add_job(backup_tick, id="backup-startup", max_instances=1)
+        scheduler.add_job(
+            backup_tick,
+            IntervalTrigger(hours=6),
+            id="backup-periodic",
+            max_instances=1,
+            coalesce=True,
+            misfire_grace_time=600,
+        )
+
+        async def embed_backfill() -> None:
+            """启动回填：给未向量化的记忆补 embedding（首次会下载模型，线程池不阻塞）。"""
+            async with AsyncSessionLocal() as db:
+                try:
+                    n = await backfill_embeddings(db)
+                    if n:
+                        logger.info("记忆向量回填完成：%s 条", n)
+                except Exception:
+                    logger.exception("记忆向量回填异常")
+
+        scheduler.add_job(embed_backfill, id="embed-backfill", max_instances=1)
+
         scheduler.start()
         logger.info("心跳调度器已启动（每 %s 秒检查）", settings.HEARTBEAT_INTERVAL_SECONDS)
     yield

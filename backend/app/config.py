@@ -42,6 +42,15 @@ class Settings(BaseSettings):
     NTFY_BASE_URL: str = "https://ntfy.sh"
     NTFY_TOPIC: str = ""
 
+    # 记忆库冷备份（TF 卡 / 任意目录；空 = 不备份，只落库）
+    AI_BACKUP_DIR: str = ""  # 例：E:\mem_backup
+    AI_BACKUP_KEEP: int = 60  # 保留最近多少份快照
+    AI_BACKUP_HOURS: int = 24  # 距上次备份超过多少小时才再备（启动/定时检查）
+
+    # 本地向量检索（fastembed + BGE，模型本机跑，记忆不出外网）
+    AI_EMBED_MODEL: str = "BAAI/bge-small-zh-v1.5"
+    AI_MEMORY_DEDUP_COSINE: float = 0.88  # 语义查重阈值：≥ 视为同一件事不重插
+
     # 心跳调度
     HEARTBEAT_SCHEDULER: bool = True  # 测试环境置 false 禁用调度器
     HEARTBEAT_INTERVAL_SECONDS: int = 90

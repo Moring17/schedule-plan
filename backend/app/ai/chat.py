@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import logging
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from app.config import get_settings
 from app.models.ai import AiMessage
 from app.ai.context import _history_messages, build_system_prompt
 from app.ai.llm import LLMClient, LLMError
+from app.ai.summary import maybe_summarize
 from app.ai.tools import TOOL_SPECS, execute_tool
 
 SESSION_ID = "home"
@@ -60,7 +62,7 @@ async def run_chat(
     await db.commit()
 
     try:
-        system_prompt = await build_system_prompt(db, session_id)
+        system_prompt = await build_system_prompt(db, session_id, query=user_text)
         history = await _history_messages(db, session_id, limit=MAX_HISTORY)
         history.append({"role": "user", "content": user_text})
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
@@ -166,6 +168,12 @@ async def run_chat(
             yield _sse_event("done", {"message_id": assistant.id, "usage": last_usage})
         else:
             yield _sse_event("done", {"message_id": assistant.id})
+
+        # 滚动摘要（§12.2-2）：App 已收到 done，后台压缩不占交互时间；失败不影响主链路
+        try:
+            await maybe_summarize(db, session_id)
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).exception("滚动摘要任务异常")
     except LLMError as exc:
         yield _sse_event("error", {"message": str(exc)})
     except Exception as exc:  # 兜底：不让对话把服务带崩

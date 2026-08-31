@@ -360,7 +360,7 @@ async def _remember(db: AsyncSession, args: dict[str, Any]) -> dict[str, Any]:
     content = (args.get("content") or "").strip()
     if not content:
         return _err("content 必填")
-    item = await remember(
+    item, created = await remember(
         db,
         content,
         type_=(args.get("type") or "event"),
@@ -368,7 +368,7 @@ async def _remember(db: AsyncSession, args: dict[str, Any]) -> dict[str, Any]:
         tags=(args.get("tags") or "").strip() or None,
         source="ai",
     )
-    return _ok(memory_id=item.id, message="已记住")
+    return _ok(memory_id=item.id, message="已记住" if created else "这件事已经记过了")
 
 
 async def _retrieve_memories(db: AsyncSession, args: dict[str, Any]) -> dict[str, Any]:

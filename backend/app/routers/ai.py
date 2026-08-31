@@ -54,6 +54,21 @@ from app.schemas.common import success
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 
 
+def _ts_key(dt: datetime | None) -> str:
+    """去重时间键：统一为 naive 本地墙钟秒级 isoformat。
+
+    App 端补录发 `Instant.toString()` 的 UTC 带 Z 字符串（含毫秒），落库前
+    import_history 已 astimezone() 转成本地墙钟；在线消息 created_at 走 MySQL
+    NOW() 本来就是本地墙钟——两者同基准，读回都是 naive 本地墙钟。
+    这里把 tz-aware 先 astimezone()（转本地）再丢 tzinfo，与落库墙钟对齐。
+    """
+    if dt is None:
+        return ""
+    if dt.tzinfo is not None:
+        dt = dt.astimezone().replace(tzinfo=None)
+    return dt.isoformat(timespec="seconds")
+
+
 def _sse_format(event: dict) -> str:
     kind = event.pop("kind", "message")
     return f"event: {kind}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
@@ -118,6 +133,9 @@ async def import_history(
     不再只看尾部 N 条——旧实现「最后 N 条窗口」在两次补录之间夹入任何新消息
     （如在线对话）就会把已补录的批次挤出窗口，重传再插一遍，滚雪球式双写。
     同一秒内同角色同内容的两条消息视为同一条（真人场景概率≈0，合并无损失）。
+    时间基准：落库统一**本地墙钟**（tz-aware 先 astimezone 转本地），与在线消息
+    MySQL NOW() 同基准；4.42 曾归一化 UTC，但补录(UTC)与在线(本地)仍差 8 小时，
+    4.43 改为统一本地墙钟，App 端按本地解析显示即正确。
     """
     rows = (
         await db.execute(
@@ -125,7 +143,7 @@ async def import_history(
         )
     ).scalars().all()
     existing_keys = {
-        (m.role, m.content, m.created_at.isoformat(timespec="seconds") if m.created_at else "")
+        (m.role, m.content, _ts_key(m.created_at))
         for m in rows
     }
     # 别名键：App 端补录恒带时间戳；无时间戳的提交按内容匹配（仅异常路径会走到）
@@ -139,18 +157,16 @@ async def import_history(
                 created = datetime.fromisoformat(item.created_at)
             except ValueError:
                 created = None
-        key = (
-            item.role,
-            item.content,
-            created.isoformat(timespec="seconds") if created else "",
-        )
+        key = (item.role, item.content, _ts_key(created))
         if key in existing_keys:
             continue
-        actual = created or datetime.now()
+        # 落库统一本地墙钟（tz-aware 先 astimezone 转本地）——与在线消息 NOW() 同基准，
+        # App 端按本地解析即可显示正确时间（此前补录存 UTC 墙钟，与在线差 8 小时）。
+        actual = (created.astimezone().replace(tzinfo=None) if created and created.tzinfo else created) or datetime.now()
         existing_keys.add(key)
         if created is None:
             # 无时间戳的项按插入时刻落库；同时登记「无时间别名键」，重传才稳命中
-            existing_keys.add((item.role, item.content, actual.isoformat(timespec="seconds")))
+            existing_keys.add((item.role, item.content, _ts_key(actual)))
         db.add(
             AiMessage(
                 session_id=payload.session_id,

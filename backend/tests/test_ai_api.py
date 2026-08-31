@@ -228,6 +228,62 @@ def test_history_import_dedup(client: TestClient) -> None:
     assert contents == ["离线测试消息一", "离线测试回复一"]
 
 
+def test_history_import_dedup_app_utc_z_format(client: TestClient) -> None:
+    """App 真实补录格式（Instant.toString()：UTC 带 Z 含毫秒）重传必须去重。
+
+    回归 4.41 精确键的坑：App 发 `2026-08-29T14:00:00.123Z`，落库后 MySQL
+    DATETIME 读回 naive `14:00:00`，直接 isoformat 比对（`+00:00` vs 无偏移）
+    永不相等 → 同批重传全量重插（实测 imported=2/2）。归一化后必须 imported=0。
+    """
+    import pymysql
+
+    from app.config import get_settings
+
+    s = get_settings()
+    conn = pymysql.connect(
+        host=s.MYSQL_HOST,
+        port=s.MYSQL_PORT,
+        user=s.MYSQL_USER,
+        password=s.MYSQL_PASSWORD,
+        database=s.MYSQL_DATABASE,
+        connect_timeout=3,
+    )
+    try:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ai_messages WHERE session_id = %s", ("test-import-tz",))
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 首次：App 真实 payload（UTC Z + 毫秒）
+    payload = {
+        "session_id": "test-import-tz",
+        "messages": [
+            {"role": "user", "content": "UTC格式离线消息", "created_at": "2026-08-29T06:00:00.123Z"},
+            {"role": "assistant", "content": "UTC格式离线回复", "created_at": "2026-08-29T06:00:05.456Z"},
+        ],
+    }
+    r = client.post("/api/v1/ai/history/import", json=payload)
+    assert r.status_code == 200
+    assert r.json()["data"] == {"imported": 2, "received": 2}
+    # 重传同批（逐字节相同）→ 必须 0 重复
+    r = client.post("/api/v1/ai/history/import", json=payload)
+    assert r.json()["data"]["imported"] == 0
+    # 同一时刻的无时区写法（旧测试风格）也应命中归一化键 → 0 重复。
+    # 注意：Z 版本 06:00Z = 本地 14:00（4.43 起落库统一本地墙钟），naive 要用同一本地时刻。
+    naive_payload = {
+        "session_id": "test-import-tz",
+        "messages": [
+            {"role": "user", "content": "UTC格式离线消息", "created_at": "2026-08-29T14:00:00"},
+            {"role": "assistant", "content": "UTC格式离线回复", "created_at": "2026-08-29T14:00:05"},
+        ],
+    }
+    r = client.post("/api/v1/ai/history/import", json=naive_payload)
+    assert r.json()["data"]["imported"] == 0
+    r = client.get("/api/v1/ai/history", params={"session_id": "test-import-tz"})
+    assert len(r.json()["data"]) == 2
+
+
 def test_history_import_dedup_window_eviction(client: TestClient) -> None:
     """4.41 双写回归：重传批次被后端新消息挤出旧实现的「尾部 N 条窗口」后仍不重复。"""
     import pymysql

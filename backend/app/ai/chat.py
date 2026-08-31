@@ -58,12 +58,14 @@ async def run_chat(
         yield _sse_event("error", {"message": "消息不能为空"})
         return
 
-    db.add(AiMessage(session_id=session_id, role="user", content=user_text[:4000]))
-    await db.commit()
-
     try:
         system_prompt = await build_system_prompt(db, session_id, query=user_text)
+        # 先查历史、再落库、再 append：user 消息先落库的话，_history_messages(limit=15)
+        # 会把刚落的当前消息查进来，再 append 一次 → 当前消息在上下文出现两次，
+        # AI 每轮都以为"你发了两遍"（DB 清理重复后仍复现，4.42 隐性根因）。
         history = await _history_messages(db, session_id, limit=MAX_HISTORY)
+        db.add(AiMessage(session_id=session_id, role="user", content=user_text[:4000]))
+        await db.commit()
         history.append({"role": "user", "content": user_text})
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
         messages.extend(history)

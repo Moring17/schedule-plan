@@ -58,23 +58,43 @@ def _read_file(path: Path) -> str:
         return ""
 
 
+_PLAN_STATUS_LABEL = {
+    "todo": "待办",
+    "in_progress": "进行中",
+    "done": "已完成",
+    "cancelled": "已取消",
+}
+
+
 async def _plans_block(db: AsyncSession, today: date) -> str:
     start = datetime.combine(today, time.min)
     end = datetime.combine(today + timedelta(days=2), time.min) - timedelta(seconds=1)
     rows = (
         await db.execute(
             select(Plan)
-            .where(Plan.deleted_at.is_(None), Plan.start_time >= start, Plan.start_time <= end)
+            .where(
+                Plan.deleted_at.is_(None),
+                # 只注入未完成计划——已完成的注入只会诱导 AI 反复提及旧事
+                Plan.status.in_(["todo", "in_progress"]),
+                Plan.start_time >= start,
+                Plan.start_time <= end,
+            )
             .order_by(Plan.start_time.asc())
         )
     ).scalars().all()
     if not rows:
         return ""
-    lines = ["【计划】今天与明天："]
+    now = datetime.now()
+    lines = ["【计划】今天与明天的安排："]
     for p in rows:
         when = p.start_time.strftime("%m-%d %H:%M") if p.start_time else "未定时间"
         src = "（AI 创建）" if p.source == "ai" else ""
-        lines.append(f"- {when} {p.title} [{p.status}]{src}")
+        overdue = "（已过点，他自己知道，别催）" if p.start_time and p.start_time < now else ""
+        lines.append(
+            f"- {when} {p.title} [{_PLAN_STATUS_LABEL.get(p.status, p.status)}]{overdue}{src}"
+        )
+    # 重复提醒压制：计划块每次对话都注入，不抑制则 AI 每轮都提"账本/该做了"
+    lines.append("（这些安排已告知过；除非他主动问起或状态有变化，不要重复提醒或催促。）")
     return "\n".join(lines)
 
 
@@ -256,12 +276,15 @@ async def _user_profile_block(db: AsyncSession) -> str:
 
 
 def _time_block() -> str:
-    """当前时间锚点：整点精度、放在系统提示末尾——小时不变则前缀稳定，前缀缓存可命中。"""
+    """当前时间锚点：精确到分钟、放在系统提示末尾——前缀（人设/规矩/记忆/计划…）
+    不变则前缀缓存仍命中，时间块在末尾只损失自身几十 token 的缓存。
+    用户明确要求 AI 知道具体时刻，4.44 起从整点改为分钟精度。"""
     now = datetime.now()
     weekday = "一二三四五六日"[now.weekday()]
     return (
-        f"【当前时间】{now.year}年{now.month}月{now.day}日 星期{weekday} {now.hour} 点。"
-        "「现在/今天/明天/昨晚」等时间表述以此为准。"
+        f"【当前时间】{now.year}年{now.month}月{now.day}日 星期{weekday} "
+        f"{now.hour:02d}:{now.minute:02d}。"
+        "「现在/今天/明天/昨晚」等时间表述以此为准，回答具体时刻时用这个时间。"
     )
 
 

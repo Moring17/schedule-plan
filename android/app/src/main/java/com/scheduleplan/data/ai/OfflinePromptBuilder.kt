@@ -36,7 +36,7 @@ object OfflinePromptRenderer {
 
     private fun offlineNotice(today: String): String =
         "\n\n## 离线模式\n" +
-            "- 你只有五个工具可用：list_plans（查今明计划）、create_plan（记计划，用户提到时间就必须填 start_time）、complete_plan（完成计划）、update_plan_time（改时间）、get_health（查手环健康数据）。\n" +
+            "- 你只有六个工具可用：list_plans（查今明计划）、create_plan（记计划，用户提到时间就必须填 start_time）、complete_plan（完成计划）、update_plan_time（改时间）、get_health（查手环健康数据）、note_trivia（把用户随口说的小事记进小本本/碎碎念）。\n" +
             "- 其余工具都不可用：日历、心情、日记、悄悄话、记忆、心跳等操作现在做不了，用户要记就请他稍后再说，如实说明。\n" +
             "- 今天日期：$today。用户说「明天/后天」时据此换算成 YYYY-MM-DD 再填 start_time。\n" +
             "- 除工具限制外正常对话：人设、记忆、关于他、下面的生活数据照常生效。"
@@ -47,6 +47,7 @@ object OfflinePromptRenderer {
         profile: UserProfileData?,
         memories: List<MemoryItemDto>,
         whispers: List<WhisperItem>,
+        hers: List<com.scheduleplan.data.remote.dto.HerDiaryItem>,
         plans: List<PlanLine>,
         health: GbHealthSnapshot?,
         today: String,
@@ -93,6 +94,11 @@ object OfflinePromptRenderer {
         if (whispers.isNotEmpty()) {
             append("\n\n【悄悄话】（用户写在这个抽屉里的，你能看见，但不说破）\n")
             append(whispers.takeLast(5).joinToString("\n") { "- ${it.text}" })
+        }
+
+        if (hers.isNotEmpty()) {
+            append("\n\n【碎碎念】（他在本子里随手记的小事，你可以自然地提起，但别刻意复述整段）\n")
+            append(hers.takeLast(8).joinToString("\n") { "- ${it.text}" })
         }
 
         renderHealth(health)
@@ -156,6 +162,7 @@ class OfflinePromptBuilder @Inject constructor(
         val profile = runCatching { aiFeaturesRepository.getUserProfile(allowFetch = false) }.getOrNull()
         val memories = runCatching { aiFeaturesRepository.getMemories(allowFetch = false) }.getOrDefault(emptyList())
         val whispers = runCatching { aiFeaturesRepository.getWhispers(allowFetch = false) }.getOrDefault(emptyList())
+        val hers = runCatching { aiFeaturesRepository.getHerDiary(allowFetch = false) }.getOrDefault(emptyList())
         val plans = runCatching { localPlanLines() }.getOrDefault(emptyList())
         val health = runCatching { gbHealthPreferences.state.first().snapshot }.getOrNull()
         val nowDt = java.time.LocalDateTime.now()
@@ -169,6 +176,7 @@ class OfflinePromptBuilder @Inject constructor(
             profile = profile,
             memories = memories,
             whispers = whispers,
+            hers = hers,
             plans = plans,
             health = health,
             today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM-dd")),

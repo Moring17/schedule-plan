@@ -15,6 +15,7 @@ from app.models.ai import (
     CalEvent,
     CalMood,
     ConversationSummary,
+    HerDiaryEntry,
     StoryEntry,
     UserProfile,
     Whisper,
@@ -109,6 +110,22 @@ async def _whispers_block(db: AsyncSession, limit: int = 5) -> str:
         who = "他" if w.who == "her" else "我"
         at = w.created_at.strftime("%m-%d %H:%M")
         lines.append(f"- {at} {who}：{w.text[:200]}")
+    return "\n".join(lines)
+
+
+async def _hers_block(db: AsyncSession, limit: int = 8) -> str:
+    """碎碎念（你的本子）：他随手记的小事，你能看见也能提，不占记忆库位置。"""
+    rows = (
+        await db.execute(
+            select(HerDiaryEntry).order_by(HerDiaryEntry.created_at.desc()).limit(limit)
+        )
+    ).scalars().all()
+    if not rows:
+        return ""
+    lines = ["【碎碎念】（他在本子里随手记的小事，你可以自然地提起，但别刻意复述整段）"]
+    for h in reversed(rows):
+        at = h.created_at.strftime("%m-%d %H:%M")
+        lines.append(f"- {at}：{h.text[:200]}")
     return "\n".join(lines)
 
 
@@ -303,6 +320,7 @@ async def build_system_prompt(
         await memory_block(db, query=query, limit=8),
         await _plans_block(db, today),
         await _whispers_block(db),
+        await _hers_block(db),
         await _calendar_block(db, today),
         await _diary_block(db, today),
         await _health_block(db, today),
@@ -318,7 +336,7 @@ async def build_system_prompt(
     if len(prompt) <= budget_chars:
         return prompt
     # 超预算时按优先级裁掉可选块
-    ordered = ["【最近日记】", "【日历】", "【心情】", "【身体】"]
+    ordered = ["【最近日记】", "【日历】", "【心情】", "【身体】", "【碎碎念】"]
     for marker in ordered:
         idx = prompt.find(marker)
         if idx >= 0 and len(prompt) > budget_chars:

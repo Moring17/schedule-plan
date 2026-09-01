@@ -3,6 +3,7 @@ package com.scheduleplan.data.ai
 import com.google.gson.JsonParser
 import com.scheduleplan.data.health.GadgetbridgeImporter
 import com.scheduleplan.data.health.GbHealthPreferences
+import com.scheduleplan.data.repository.AiFeaturesRepository
 import com.scheduleplan.data.repository.PlanRepository
 import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.Priority
@@ -15,14 +16,16 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 
 /**
- * 离线直连可用的本地工具：查/记/完成计划 + 查手环健康。
- * 计划直接操作本地 Room（createPlan/setCompleted 自带待同步队列，联网后自动上传）。
+ * 离线直连可用的本地工具：查/记/完成计划 + 查手环健康 + 记碎碎念。
+ * 计划直接操作本地 Room（createPlan/setCompleted 自带待同步队列，联网后自动上传）；
+ * 碎碎念走离线写队列（postHerDiary 失败自动入队，联网后补传）。
  */
 @Singleton
 class DirectTools @Inject constructor(
     private val planRepository: PlanRepository,
     private val gadgetbridgeImporter: GadgetbridgeImporter,
-    private val gbHealthPreferences: GbHealthPreferences
+    private val gbHealthPreferences: GbHealthPreferences,
+    private val aiFeaturesRepository: AiFeaturesRepository
 ) {
 
     val schemas: List<Map<String, Any>> by lazy {
@@ -105,6 +108,20 @@ class DirectTools @Inject constructor(
                         )
                     )
                 )
+            ),
+            mapOf(
+                "type" to "function",
+                "function" to mapOf(
+                    "name" to "note_trivia",
+                    "description" to "记一条碎碎念到小本本：他随口说的小事、喜好、日常碎语。跟 remember 的区别：这些是琐碎、不重要的内容，不值得进记忆库，但可以记在本子上。",
+                    "parameters" to mapOf(
+                        "type" to "object",
+                        "properties" to mapOf(
+                            "text" to mapOf("type" to "string", "description" to "碎碎念内容，尽量保留原话")
+                        ),
+                        "required" to listOf("text")
+                    )
+                )
             )
         )
     }
@@ -118,6 +135,7 @@ class DirectTools @Inject constructor(
             "complete_plan" -> completePlan(args)
             "update_plan_time" -> updatePlanTime(args)
             "get_health" -> getHealth(args)
+            "note_trivia" -> noteTrivia(args)
             else -> false to "未知工具：$name"
         }
     } catch (e: Exception) {
@@ -196,6 +214,19 @@ class DirectTools @Inject constructor(
                 "在它的设置里开启自动导出，再到本 App「设置 → 手环健康」选一次导出目录。"
             )
         return true to formatHealth(snapshot)
+    }
+
+    /** 记碎碎念：走 postHerDiary（失败自动入离线队列，联网后补传服务端）。 */
+    private suspend fun noteTrivia(args: Map<String, Any?>): Pair<Boolean, String> {
+        val text = (args["text"] as? String)?.trim().orEmpty()
+        if (text.isEmpty()) return false to "text 不能为空"
+        val list = aiFeaturesRepository.postHerDiary(text)
+        return if (list != null) {
+            true to "已记在小本本上。"
+        } else {
+            // 断网：已入离线队列，联网后自动补传
+            true to "已记在本地小本本（离线，联网后同步）。"
+        }
     }
 
     private fun formatHealth(s: com.scheduleplan.data.health.GbHealthSnapshot): String = buildString {

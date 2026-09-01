@@ -308,6 +308,7 @@ class ChatViewModel @Inject constructor(
         "read_whispers" -> "正在看悄悄话…"
         "write_whisper" -> "正在写悄悄话…"
         "remember" -> "正在记住…"
+        "note_trivia" -> "正在记小本本…"
         "retrieve_memories" -> "正在回忆…"
         "check_heartbeat_quota" -> "正在看心跳…"
         else -> "正在处理…"

@@ -615,7 +615,7 @@ async def get_diary(
                 {"id": h.id, "text": h.text, "created_at": h.created_at.isoformat()}
                 for h in rows
             ],
-            message="获取你的本子成功",
+            message="获取碎碎念成功",
         )
     if view == "night":
         rows = (

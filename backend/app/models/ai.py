@@ -97,7 +97,7 @@ class NightNote(TimestampMixin, Base):
 
 
 class HerDiaryEntry(TimestampMixin, Base):
-    """你的本子：人写的，不参与 AI 机制。"""
+    """碎碎念（你的本子）：人随手记的小事，AI 可见可提，不占记忆库位置。"""
 
     __tablename__ = "her_diary"
 

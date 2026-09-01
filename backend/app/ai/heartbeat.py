@@ -147,6 +147,7 @@ _HEARTBEAT_TOOLS = [
         "read_whispers",
         "write_whisper",
         "write_story",
+        "note_trivia",
         "remember",
         "retrieve_memories",
     }

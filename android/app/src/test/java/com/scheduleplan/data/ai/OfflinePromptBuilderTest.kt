@@ -2,6 +2,7 @@ package com.scheduleplan.data.ai
 
 import com.scheduleplan.data.health.GbHealthSnapshot
 import com.scheduleplan.data.health.GbSleepSession
+import com.scheduleplan.data.remote.dto.HerDiaryItem
 import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.WhisperItem
@@ -22,6 +23,7 @@ class OfflinePromptBuilderTest {
                 MemoryItemDto(id = 2, type = "fact", content = "周三交作业", importance = 5)
             ),
             whispers = listOf(WhisperItem(id = 1, who = "user", text = "最近有点累")),
+            hers = listOf(HerDiaryItem(id = 1, text = "今天想吃烤鱼")),
             plans = listOf(PlanLine(time = "08-30 08:00", title = "背单词", status = "待开始")),
             health = null,
             today = "08-29"
@@ -29,7 +31,8 @@ class OfflinePromptBuilderTest {
 
         val order = listOf(
             "你是 Partner。", "# 规矩", "## 离线模式", "【关于你】", "称呼：阿晨",
-            "【记忆】", "周三交作业", "【计划】", "背单词", "【悄悄话】", "最近有点累"
+            "【记忆】", "周三交作业", "【计划】", "背单词", "【悄悄话】", "最近有点累",
+            "【碎碎念】", "今天想吃烤鱼"
         )
         var last = -1
         for (marker in order) {
@@ -43,17 +46,20 @@ class OfflinePromptBuilderTest {
     fun `offline notice limits tools to plan trio and states today`() {
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = emptyList(), whispers = emptyList(), plans = emptyList(), health = null, today = "08-29"
+            memories = emptyList(), whispers = emptyList(), hers = emptyList(),
+            plans = emptyList(), health = null, today = "08-29"
         )
-        assertTrue(prompt.contains("只有五个工具可用"))
+        assertTrue(prompt.contains("只有六个工具可用"))
         assertTrue(prompt.contains("list_plans"))
         assertTrue(prompt.contains("update_plan_time"))
+        assertTrue(prompt.contains("note_trivia"))
         assertTrue(prompt.contains("今天日期：08-29"))
         assertTrue(prompt.contains("其余工具都不可用"))
         assertFalse(prompt.contains("【关于你】"))
         assertFalse(prompt.contains("【记忆】"))
         assertFalse(prompt.contains("【计划】"))
         assertFalse(prompt.contains("【悄悄话】"))
+        assertFalse(prompt.contains("【碎碎念】"))
     }
 
     @Test
@@ -63,7 +69,8 @@ class OfflinePromptBuilderTest {
         }
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = memories, whispers = emptyList(), plans = emptyList(), health = null, today = "08-29"
+            memories = memories, whispers = emptyList(), hers = emptyList(),
+            plans = emptyList(), health = null, today = "08-29"
         )
         assertTrue(prompt.contains("记忆12"))
         assertFalse(prompt.contains("记忆4"))
@@ -75,10 +82,24 @@ class OfflinePromptBuilderTest {
         val whispers = (1..8).map { WhisperItem(id = it.toLong(), who = "user", text = "话$it") }
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = emptyList(), whispers = whispers, plans = emptyList(), health = null, today = "08-29"
+            memories = emptyList(), whispers = whispers, hers = emptyList(),
+            plans = emptyList(), health = null, today = "08-29"
         )
         assertTrue(prompt.contains("话8"))
         assertFalse(prompt.contains("话3"))
+    }
+
+    @Test
+    fun `hers capped at last 8`() {
+        val hers = (1..10).map { HerDiaryItem(id = it.toLong(), text = "碎碎念$it") }
+        val prompt = OfflinePromptRenderer.render(
+            persona = "p", rules = "r", profile = null,
+            memories = emptyList(), whispers = emptyList(), hers = hers,
+            plans = emptyList(), health = null, today = "08-29"
+        )
+        assertTrue(prompt.contains("碎碎念10"))
+        assertTrue(prompt.contains("碎碎念3"))
+        assertFalse(prompt.contains("碎碎念2"))
     }
 
     @Test
@@ -99,7 +120,8 @@ class OfflinePromptBuilderTest {
         )
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = emptyList(), whispers = emptyList(), plans = emptyList(),
+            memories = emptyList(), whispers = emptyList(), hers = emptyList(),
+            plans = emptyList(),
             health = fresh, today = "08-29"
         )
         assertTrue(prompt.contains("【健康】"))
@@ -112,7 +134,8 @@ class OfflinePromptBuilderTest {
         val stale = fresh.copy(dataDay = java.time.LocalDate.now().toEpochDay() - 5)
         val prompt2 = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = emptyList(), whispers = emptyList(), plans = emptyList(),
+            memories = emptyList(), whispers = emptyList(), hers = emptyList(),
+            plans = emptyList(),
             health = stale, today = "08-29"
         )
         assertFalse(prompt2.contains("【健康】"))
@@ -124,7 +147,8 @@ class OfflinePromptTimeTest {
     fun `time anchor appended at end when provided`() {
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = emptyList(), whispers = emptyList(), plans = emptyList(), health = null,
+            memories = emptyList(), whispers = emptyList(), hers = emptyList(),
+            plans = emptyList(), health = null,
             today = "08-30", now = "2026年8月30日 星期日 16 点"
         )
         assertTrue(prompt.contains("【当前时间】2026年8月30日 星期日 16 点"))
@@ -135,7 +159,8 @@ class OfflinePromptTimeTest {
     fun `no time line when now blank`() {
         val prompt = OfflinePromptRenderer.render(
             persona = "p", rules = "r", profile = null,
-            memories = emptyList(), whispers = emptyList(), plans = emptyList(), health = null,
+            memories = emptyList(), whispers = emptyList(), hers = emptyList(),
+            plans = emptyList(), health = null,
             today = "08-30"
         )
         assertTrue(!prompt.contains("【当前时间】"))

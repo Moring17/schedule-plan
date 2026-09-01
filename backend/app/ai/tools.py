@@ -7,7 +7,14 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.ai import CalEvent, CalMood, MemoryItem, StoryEntry, Whisper
+from app.models.ai import (
+    CalEvent,
+    CalMood,
+    HerDiaryEntry,
+    MemoryItem,
+    StoryEntry,
+    Whisper,
+)
 from app.models.plan import Plan, PlanStatus
 from app.models.tag import Tag
 from app.ai.memory import remember, retrieve_memories
@@ -175,6 +182,20 @@ TOOL_SPECS: list[dict[str, Any]] = [
                     "tags": {"type": "string"},
                 },
                 "required": ["content"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "note_trivia",
+            "description": "把小本本（碎碎念）记一条：他随口说的小事、喜好、日常碎语。跟 remember 的区别：这些是琐碎、不重要的内容，不值得进记忆库，但可以记在本子上。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "碎碎念内容，尽量保留原话"},
+                },
+                "required": ["text"],
             },
         },
     },
@@ -371,6 +392,15 @@ async def _remember(db: AsyncSession, args: dict[str, Any]) -> dict[str, Any]:
     return _ok(memory_id=item.id, message="已记住" if created else "这件事已经记过了")
 
 
+async def _note_trivia(db: AsyncSession, args: dict[str, Any]) -> dict[str, Any]:
+    text = (args.get("text") or "").strip()
+    if not text:
+        return _err("text 必填")
+    db.add(HerDiaryEntry(text=text[:2000]))
+    await db.commit()
+    return _ok(message="记在小本本上了")
+
+
 async def _retrieve_memories(db: AsyncSession, args: dict[str, Any]) -> dict[str, Any]:
     items = await retrieve_memories(
         db, query=args.get("query"), limit=min(int(args.get("limit", 8)), 20)
@@ -411,6 +441,7 @@ _HANDLERS = {
     "read_whispers": _read_whispers,
     "write_whisper": _write_whisper,
     "remember": _remember,
+    "note_trivia": _note_trivia,
     "retrieve_memories": _retrieve_memories,
     "check_heartbeat_quota": _check_heartbeat_quota,
 }

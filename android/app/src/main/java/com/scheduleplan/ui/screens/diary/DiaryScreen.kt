@@ -42,7 +42,7 @@ import com.scheduleplan.ui.screens.partner.CardSurface
 import com.scheduleplan.ui.screens.partner.CompanionScaffold
 import java.time.LocalDate
 
-private val DIARY_VIEWS = listOf("时间线", "便签墙", "你的本子", "夜记", "摘录")
+private val DIARY_VIEWS = listOf("时间线", "便签墙", "碎碎念", "夜记", "摘录")
 
 /** 待确认的删除目标：kind 区分三个可删视图。 */
 private data class DeleteTarget(val kind: String, val id: Long, val preview: String)
@@ -149,9 +149,9 @@ fun DiaryScreen(
                             items(state.stories, key = { it.id }) { WallItem(it) }
                         }
                     }
-                    "你的本子" -> {
+                    "碎碎念" -> {
                         if (state.hers.isEmpty()) {
-                            item { EmptyHint("本子还是空的。想记什么，写在下面就好。") }
+                            item { EmptyHint("碎碎念还空着。想到什么随手记下来，他会偷偷看的。") }
                         } else {
                             items(state.hers, key = { it.id }) { item ->
                                 HersItem(
@@ -206,15 +206,15 @@ fun DiaryScreen(
                 }
             }
         }
-        if (state.view == "你的本子" || state.view == "摘录") {
-            val input = if (state.view == "你的本子") state.inputHers else state.inputQuote
+        if (state.view == "碎碎念" || state.view == "摘录") {
+            val input = if (state.view == "碎碎念") state.inputHers else state.inputQuote
             BottomInputBar(
                 value = input,
-                onChange = if (state.view == "你的本子") viewModel::onHersInput else viewModel::onQuoteInput,
-                placeholder = if (state.view == "你的本子") "记点什么…" else "摘一句值得留的话…",
-                actionLabel = if (state.view == "你的本子") "记上" else "摘上",
+                onChange = if (state.view == "碎碎念") viewModel::onHersInput else viewModel::onQuoteInput,
+                placeholder = if (state.view == "碎碎念") "随口说点什么…" else "摘一句值得留的话…",
+                actionLabel = if (state.view == "碎碎念") "记上" else "摘上",
                 enabled = !state.busy && input.isNotBlank(),
-                onAction = if (state.view == "你的本子") {
+                onAction = if (state.view == "碎碎念") {
                     { viewModel.addHerDiary() }
                 } else {
                     { viewModel.addQuote() }

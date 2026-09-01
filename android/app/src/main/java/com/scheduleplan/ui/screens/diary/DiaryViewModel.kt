@@ -55,10 +55,10 @@ class DiaryViewModel @Inject constructor(
             // 缓存优先：本地有就先显示，再后台刷新
             runCatching {
                 DiaryAllData(
-                    repository.getDiaryStories(),
-                    repository.getHerDiary(),
-                    repository.getNightNotes(),
-                    repository.getQuotes()
+                    repository.getDiaryStories(allowFetch = false),
+                    repository.getHerDiary(allowFetch = false),
+                    repository.getNightNotes(allowFetch = false),
+                    repository.getQuotes(allowFetch = false)
                 )
             }.onSuccess { d ->
                 _uiState.update {

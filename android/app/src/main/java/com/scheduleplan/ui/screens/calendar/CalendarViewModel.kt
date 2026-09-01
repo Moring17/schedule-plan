@@ -78,7 +78,7 @@ class CalendarViewModel @Inject constructor(
     fun load() {
         val ym = _uiState.value.yearMonth
         viewModelScope.launch {
-            runCatching { repository.getCal(ym.year, ym.monthValue) }
+            runCatching { repository.getCal(ym.year, ym.monthValue, allowFetch = false) }
                 .onSuccess { data ->
                     _uiState.update {
                         it.copy(

@@ -43,9 +43,9 @@ class MemoriesViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true) }
             runCatching {
-                val memories = repository.getMemories()
-                val persona = repository.getPersona()
-                val profile = repository.getUserProfile()
+                val memories = repository.getMemories(allowFetch = false)
+                val persona = repository.getPersona(allowFetch = false)
+                val profile = repository.getUserProfile(allowFetch = false)
                 Triple(memories, persona, profile)
             }.onSuccess { (memories, persona, profile) ->
                 _uiState.update {

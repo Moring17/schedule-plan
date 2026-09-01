@@ -43,6 +43,12 @@ class AiFeaturesRepository @Inject constructor(
         return r.body()?.data
     }
 
+    /** 读当前缓存值（未命中/解析失败返回 null）。 */
+    private suspend fun <T> readCached(key: String, type: java.lang.reflect.Type): T? =
+        aiCacheDao.get(key)?.let { e ->
+            runCatching { gson.fromJson<T>(e.json, type) }.getOrNull()
+        }
+
     // 注意：allowFetch 必须放在 fetch 之前——trailing lambda 绑定最后一个参数，
     // 否则所有旧调用 `cacheOrFetchList(k, t) { ... }` 的 lambda 会被塞给 Boolean。
     private suspend fun <T> cacheOrFetchList(
@@ -52,9 +58,7 @@ class AiFeaturesRepository @Inject constructor(
         fetch: suspend () -> List<T>
     ): List<T> {
         val entity = aiCacheDao.get(key)
-        val cached = entity?.let { e ->
-            runCatching { gson.fromJson<List<T>>(e.json, type) }.getOrNull()
-        }
+        val cached = readCached<List<T>>(key, type)
         if (entity != null && System.currentTimeMillis() - entity.updatedAt < CACHE_TTL_MS) {
             return cached ?: emptyList()
         }
@@ -88,7 +92,9 @@ class AiFeaturesRepository @Inject constructor(
         )
         data
     } catch (e: Exception) {
-        emptyList()
+        // 网络失败：回退旧缓存——绝不返回空列表，否则 ViewModel 的 onSuccess
+        // 会把离线页面上的缓存数据清空（日记空白/记忆框全空/悄悄话消失）
+        readCached<List<T>>(key, type) ?: emptyList()
     }
 
     private suspend fun <T> cacheOrFetchObject(
@@ -99,9 +105,7 @@ class AiFeaturesRepository @Inject constructor(
         fetch: suspend () -> T
     ): T {
         val entity = aiCacheDao.get(key)
-        val cached = entity?.let { e ->
-            runCatching { gson.fromJson<T>(e.json, type) }.getOrNull()
-        }
+        val cached = readCached<T>(key, type)
         if (entity != null && System.currentTimeMillis() - entity.updatedAt < CACHE_TTL_MS) {
             return cached ?: default
         }
@@ -144,7 +148,9 @@ class AiFeaturesRepository @Inject constructor(
         )
         data
     } catch (e: Exception) {
-        default
+        // 网络失败：回退旧缓存，绝不返回 default（空字符串/空对象）——
+        // 否则记忆页人设框、用户个性化框离线时被清空
+        readCached<T>(key, type) ?: default
     }
 
     suspend fun getWhispers(allowFetch: Boolean = true): List<WhisperItem> = cacheOrFetchList(
@@ -211,10 +217,11 @@ class AiFeaturesRepository @Inject constructor(
             null
         }
 
-    suspend fun getCal(year: Int, month: Int): CalData = cacheOrFetchObject(
+    suspend fun getCal(year: Int, month: Int, allowFetch: Boolean = true): CalData = cacheOrFetchObject(
         "cal",
         CalData::class.java,
-        CalData()
+        CalData(),
+        allowFetch = allowFetch
     ) { unwrap(api.getCal(year, month)) ?: CalData() }
 
     suspend fun refreshCal(year: Int, month: Int): CalData = refreshObject(
@@ -243,9 +250,10 @@ class AiFeaturesRepository @Inject constructor(
         api.putMood(mapOf("date" to date, "mood" to mood, "note" to (note ?: "")))
     }
 
-    suspend fun getDiaryStories(): List<DiaryStoryItem> = cacheOrFetchList(
+    suspend fun getDiaryStories(allowFetch: Boolean = true): List<DiaryStoryItem> = cacheOrFetchList(
         "diary_timeline",
-        object : TypeToken<List<DiaryStoryItem>>() {}.type
+        object : TypeToken<List<DiaryStoryItem>>() {}.type,
+        allowFetch = allowFetch
     ) { unwrap(api.getDiaryStories()).orEmpty() }
 
     suspend fun refreshDiaryStories(): List<DiaryStoryItem> = refreshList(
@@ -253,9 +261,10 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<DiaryStoryItem>>() {}.type
     ) { unwrap(api.getDiaryStories()).orEmpty() }
 
-    suspend fun getHerDiary(): List<HerDiaryItem> = cacheOrFetchList(
+    suspend fun getHerDiary(allowFetch: Boolean = true): List<HerDiaryItem> = cacheOrFetchList(
         "diary_hers",
-        object : TypeToken<List<HerDiaryItem>>() {}.type
+        object : TypeToken<List<HerDiaryItem>>() {}.type,
+        allowFetch = allowFetch
     ) { unwrap(api.getDiaryHers()).orEmpty() }
 
     suspend fun refreshHerDiary(): List<HerDiaryItem> = refreshList(
@@ -263,9 +272,10 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<HerDiaryItem>>() {}.type
     ) { unwrap(api.getDiaryHers()).orEmpty() }
 
-    suspend fun getNightNotes(): List<NightNoteItem> = cacheOrFetchList(
+    suspend fun getNightNotes(allowFetch: Boolean = true): List<NightNoteItem> = cacheOrFetchList(
         "diary_night",
-        object : TypeToken<List<NightNoteItem>>() {}.type
+        object : TypeToken<List<NightNoteItem>>() {}.type,
+        allowFetch = allowFetch
     ) { unwrap(api.getDiaryNight()).orEmpty() }
 
     suspend fun refreshNightNotes(): List<NightNoteItem> = refreshList(
@@ -273,9 +283,10 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<NightNoteItem>>() {}.type
     ) { unwrap(api.getDiaryNight()).orEmpty() }
 
-    suspend fun getQuotes(): List<QuoteItem> = cacheOrFetchList(
+    suspend fun getQuotes(allowFetch: Boolean = true): List<QuoteItem> = cacheOrFetchList(
         "diary_quotes",
-        object : TypeToken<List<QuoteItem>>() {}.type
+        object : TypeToken<List<QuoteItem>>() {}.type,
+        allowFetch = allowFetch
     ) { unwrap(api.getDiaryQuotes()).orEmpty() }
 
     suspend fun refreshQuotes(): List<QuoteItem> = refreshList(

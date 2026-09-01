@@ -39,7 +39,7 @@ class WhispersViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null) }
             runCatching { repository.flushOfflineWrites() }
-            runCatching { repository.getWhispers() }
+            runCatching { repository.getWhispers(allowFetch = false) }
                 .onSuccess { list -> _uiState.update { it.copy(whispers = list, loading = false) } }
             runCatching { repository.refreshWhispers() }
                 .onSuccess { list ->

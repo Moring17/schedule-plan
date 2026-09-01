@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +85,8 @@ fun PlanListScreen(
     viewModel: PlanListViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    // 待确认删除的计划：点击删除按钮先弹确认框，确认后才真正删除（防误触直接删）
+    var pendingDelete by remember { mutableStateOf<Plan?>(null) }
     // 每分钟刷新一次“当前时间”，驱动待开始 → 进行中的自动切换
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
@@ -123,7 +126,7 @@ fun PlanListScreen(
                     now = now,
                     onPlanClick = onNavigateToDetail,
                     onCompleteToggle = { viewModel.toggleComplete(it) },
-                    onDelete = { viewModel.deletePlan(it) }
+                    onDelete = { pendingDelete = it }
                 )
                 PlanViewMode.LIST -> {
                     when {
@@ -197,7 +200,7 @@ fun PlanListScreen(
                                                 now = now,
                                                 onClick = { onNavigateToDetail(plan.id) },
                                                 onCompleteToggle = { viewModel.toggleComplete(plan) },
-                                                onDelete = { viewModel.deletePlan(plan.id) }
+                                                onDelete = { pendingDelete = plan }
                                             )
                                             Spacer(modifier = Modifier.height(12.dp))
                                         }
@@ -217,6 +220,31 @@ fun PlanListScreen(
                 Icon(Icons.Default.Add, contentDescription = "创建计划")
             }
         }
+    }
+
+    // 删除确认弹窗：展示计划标题，确认后才真正删除
+    pendingDelete?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除这个计划？") },
+            text = {
+                Text(
+                    text = "「${plan.title}」删除后不可恢复。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deletePlan(plan.id)
+                        pendingDelete = null
+                    }
+                ) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("取消") }
+            }
+        )
     }
 }
 
@@ -670,7 +698,7 @@ private fun DateView(
     now: LocalDateTime,
     onPlanClick: (Long) -> Unit,
     onCompleteToggle: (Plan) -> Unit,
-    onDelete: (Long) -> Unit
+    onDelete: (Plan) -> Unit
 ) {
     val markedDates = remember(monthPlans) {
         monthPlans.mapNotNull { it.startTime?.toLocalDate() }.toSet()
@@ -831,7 +859,7 @@ private fun DateView(
                             now = now,
                             onClick = { onPlanClick(plan.id) },
                             onCompleteToggle = { onCompleteToggle(plan) },
-                            onDelete = { onDelete(plan.id) }
+                            onDelete = { onDelete(plan) }
                         )
                     }
                 }

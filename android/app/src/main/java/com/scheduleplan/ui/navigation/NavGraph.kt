@@ -16,7 +16,6 @@ import com.scheduleplan.ui.screens.memories.MemoriesScreen
 import com.scheduleplan.ui.screens.people.PeopleScreen
 import com.scheduleplan.ui.screens.model.ModelSettingsScreen
 import com.scheduleplan.ui.screens.proactivity.ProactivityScreen
-import com.scheduleplan.ui.screens.settings.SettingsScreen
 import com.scheduleplan.ui.screens.sync.PlanSyncScreen
 import com.scheduleplan.ui.screens.theme.ThemeSettingsScreen
 import com.scheduleplan.ui.screens.whispers.WhispersScreen
@@ -97,10 +96,6 @@ fun NavGraph(navController: NavHostController) {
 
         composable(Screen.Memories.route) {
             MemoriesScreen(onBack = { navController.popBackStack() })
-        }
-
-        composable(Screen.Settings.route) {
-            SettingsScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Screen.PlanSync.route) {

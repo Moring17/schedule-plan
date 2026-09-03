@@ -9,7 +9,6 @@ sealed class Screen(val route: String) {
     data object Diary : Screen("ai_diary")
     data object People : Screen("ai_people")
     data object Memories : Screen("ai_memories")
-    data object Settings : Screen("settings")
     data object PlanSync : Screen("plan_sync")
     data object HealthSync : Screen("health_sync")
     data object ThemeSettings : Screen("theme_settings")

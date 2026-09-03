@@ -48,6 +48,7 @@ async def run_chat(
     db: AsyncSession,
     user_text: str,
     session_id: str = SESSION_ID,
+    health_summary: str | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """执行一轮对话，产出 SSE 事件流。
 
@@ -59,7 +60,9 @@ async def run_chat(
         return
 
     try:
-        system_prompt = await build_system_prompt(db, session_id, query=user_text)
+        system_prompt = await build_system_prompt(
+            db, session_id, query=user_text, health_summary=health_summary
+        )
         # 先查历史、再落库、再 append：user 消息先落库的话，_history_messages(limit=15)
         # 会把刚落的当前消息查进来，再 append 一次 → 当前消息在上下文出现两次，
         # AI 每轮都以为"你发了两遍"（DB 清理重复后仍复现，4.42 隐性根因）。

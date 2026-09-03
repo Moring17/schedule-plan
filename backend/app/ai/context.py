@@ -20,7 +20,6 @@ from app.models.ai import (
     UserProfile,
     Whisper,
 )
-from app.models.daily_record import DailyRecord
 from app.models.plan import Plan
 
 _PERSONA_PATH = Path(__file__).parent / "persona.md"
@@ -169,19 +168,9 @@ async def _diary_block(db: AsyncSession, today: date) -> str:
     return "\n".join(parts)
 
 
-async def _health_block(db: AsyncSession, today: date) -> str:
-    row = (
-        await db.execute(
-            select(DailyRecord).where(DailyRecord.date == today).order_by(DailyRecord.id.desc())
-        )
-    ).scalar_one_or_none()
-    if row is None:
-        return ""
-    return (
-        "【身体】"
-        f"步数 {row.steps or '-'}；静息/心率均值 {row.heart_rate_avg or '-'}；"
-        f"睡眠 {row.sleep_hours or '-'} 小时（同步数字，不是实时）"
-    )
+def _health_block(health_summary: str | None) -> str:
+    """只接收 App 本地 GB/Room 汇总，避免读取未启用的 daily_records 空表。"""
+    return (health_summary or "").strip()[:2000]
 
 
 def _msg_stamp(ts: datetime, prev_ts: datetime | None, prev_date: date | None) -> str | None:
@@ -306,7 +295,10 @@ def _time_block() -> str:
 
 
 async def build_system_prompt(
-    db: AsyncSession, session_id: str, query: str | None = None
+    db: AsyncSession,
+    session_id: str,
+    query: str | None = None,
+    health_summary: str | None = None,
 ) -> str:
     """组装系统提示：persona + 规矩 + 记忆 + 生活数据 + 摘要。
 
@@ -323,7 +315,7 @@ async def build_system_prompt(
         await _hers_block(db),
         await _calendar_block(db, today),
         await _diary_block(db, today),
-        await _health_block(db, today),
+        _health_block(health_summary),
         await _summary_block(db, session_id),
         await _heartbeat_block(db),
         _time_block(),

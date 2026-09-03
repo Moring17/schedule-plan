@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     session_id: str = "home"
+    # 健康数据由 App 本地 Gadgetbridge/Room 汇总后随本次请求携带；不持久化到服务端。
+    health_summary: str | None = Field(default=None, max_length=2000)
 
 
 class HistoryImportItem(BaseModel):

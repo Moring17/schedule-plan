@@ -80,7 +80,12 @@ async def chat(
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
     async def event_stream():
-        async for event in run_chat(db, payload.message, payload.session_id):
+        async for event in run_chat(
+            db,
+            payload.message,
+            payload.session_id,
+            health_summary=payload.health_summary
+        ):
             yield _sse_format(event)
 
     return StreamingResponse(

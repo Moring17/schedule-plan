@@ -96,14 +96,13 @@ class ChatViewModel @Inject constructor(
 
     suspend fun backendHealthy(): Boolean = probeBackend()
 
-    /** 后端恢复后：清错误、回到在线、重拉历史（流式中不打断）；顺手补录离线直连消息。 */
+    /** 后端恢复后：清错误并安全补推离线历史（流式中不打断）。 */
     fun recoverConnection() {
         val state = _uiState.value
         if (state.connection == ChatConnection.STREAMING) return
         if (state.connection == ChatConnection.IDLE && state.error == null && !state.direct) return
         _uiState.update { it.copy(connection = ChatConnection.IDLE, direct = false, error = null) }
         viewModelScope.launch { repository.flushChatHistory() }
-        loadHistory()
     }
 
     fun send() {

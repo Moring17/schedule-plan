@@ -129,9 +129,6 @@ fun ChatScreen(
             delay(15_000)
             if (viewModel.backendHealthy()) {
                 viewModel.recoverConnection()
-                if (state.connection == ChatConnection.IDLE && state.error == null) {
-                    viewModel.loadHistory()
-                }
             }
         }
     }

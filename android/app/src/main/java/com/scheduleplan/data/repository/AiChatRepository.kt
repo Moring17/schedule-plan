@@ -2,6 +2,7 @@ package com.scheduleplan.data.repository
 
 import androidx.room.withTransaction
 import com.scheduleplan.data.ai.MessageTimeStamp
+import com.scheduleplan.data.health.HealthContextBuilder
 import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.entity.AiMessageEntity
@@ -12,6 +13,8 @@ import com.scheduleplan.data.remote.AiEvent
 import com.scheduleplan.data.remote.ChatTurn
 import com.scheduleplan.data.remote.DirectChatClient
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,7 +24,8 @@ class AiChatRepository @Inject constructor(
     private val aiApiService: AiApiService,
     private val aiChatClient: AiChatClient,
     private val directChatClient: DirectChatClient,
-    private val db: AppDatabase
+    private val db: AppDatabase,
+    private val healthContextBuilder: HealthContextBuilder
 ) {
 
     companion object {
@@ -31,34 +35,40 @@ class AiChatRepository @Inject constructor(
     fun observeMessages(sessionId: String = SESSION_ID): Flow<List<AiMessageEntity>> =
         aiMessageDao.observeMessages(sessionId)
 
-    /** 网络优先：拉服务端历史替换本地缓存；离线时回退本地缓存。
-     *  清空+重插必须在一个事务里完成——否则 Room 会按行发 N 次更新，
-     *  界面跟着从 2 条、3 条…一路闪到 29 条（乱滑的根源）。 */
+    /**
+     * 拉服务端历史并合并本地离线记录。
+     *
+     * 不能在补传刚成功时盲目“清空+重建”：服务端历史尚未回显的窗口内会直接丢掉
+     * 已被提前标成 uploaded 的离线消息。只替换已从服务端回显的部分，未回显记录保留
+     * 原 uploaded=false 状态，下一次仍可补推。
+     */
     suspend fun loadRecent(sessionId: String = SESSION_ID, limit: Int = 50): List<AiMessageEntity> {
+        val localBefore = aiMessageDao.getRecent(sessionId, 300).reversed()
         val unuploaded = aiMessageDao.getUnuploaded(sessionId)
         return try {
             if (unuploaded.isNotEmpty()) {
                 tryImportHistory(sessionId, unuploaded)
             }
             val resp = aiApiService.getHistory(sessionId, limit)
+            if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code()}")
             val items = resp.body()?.data.orEmpty()
-            val stillUnuploaded = aiMessageDao.getUnuploaded(sessionId)
+            val remote = items.map { item ->
+                AiMessageEntity(
+                    sessionId = sessionId,
+                    role = item.role,
+                    content = item.content,
+                    thinking = item.thinking,
+                    createdAt = parseServerTs(item.createdAt) ?: System.currentTimeMillis()
+                )
+            }
+            // 仅保留服务端尚未回显的本地消息（同角色、内容、时间相差不超过 2 秒视为同一条）。
+            val localOnly = localBefore.filter { local ->
+                !local.uploaded && remote.none { server -> sameMessage(local, server) }
+            }
             db.withTransaction {
                 aiMessageDao.clearSession(sessionId)
-                items.forEach { item ->
-                    aiMessageDao.insert(
-                        AiMessageEntity(
-                            sessionId = sessionId,
-                            role = item.role,
-                            content = item.content,
-                            thinking = item.thinking,
-                            // 服务端 created_at 是 naive 本地墙钟（在线=NOW()、补录 4.43 起同基准），
-                            // 必须按本地时区解析回 epoch——否则历史时间显示差 8 小时。
-                            createdAt = parseServerTs(item.createdAt) ?: System.currentTimeMillis()
-                        )
-                    )
-                }
-                stillUnuploaded.forEach { aiMessageDao.insert(it) }
+                remote.forEach { aiMessageDao.insert(it) }
+                localOnly.forEach { aiMessageDao.insert(it.copy(id = 0)) }
             }
             aiMessageDao.getRecent(sessionId, limit).reversed()
         } catch (e: Exception) {
@@ -66,16 +76,16 @@ class AiChatRepository @Inject constructor(
         }
     }
 
-    /** 后端可达时调用：把未上传的离线直连消息整段补录（服务端按内容去重）。 */
+    /** 后端可达时调用：把未上传的离线直连消息整段补录并确认服务端回显。 */
     suspend fun flushChatHistory(sessionId: String = SESSION_ID): Boolean {
         val unuploaded = aiMessageDao.getUnuploaded(sessionId)
         if (unuploaded.isEmpty()) return true
         val ok = tryImportHistory(sessionId, unuploaded)
         if (ok) {
-            // 补录成功后拉一次服务端历史替换本地（此时服务端已含这些消息）
+            // 只有 loadRecent 确认服务端回显后，离线记录才会被安全替换。
             loadRecent(sessionId, 50)
         }
-        return ok
+        return ok && aiMessageDao.getUnuploaded(sessionId).isEmpty()
     }
 
     private suspend fun tryImportHistory(
@@ -94,10 +104,7 @@ class AiChatRepository @Inject constructor(
             }
         )
         val resp = aiApiService.importHistory(body)
-        if (resp.isSuccessful) {
-            aiMessageDao.markAllUploaded(sessionId)
-            true
-        } else false
+        resp.isSuccessful
     } catch (e: Exception) {
         false
     }
@@ -121,8 +128,9 @@ class AiChatRepository @Inject constructor(
         aiMessageDao.trim()
     }
 
-    fun sendMessage(sessionId: String = SESSION_ID, message: String): Flow<AiEvent> =
-        aiChatClient.streamChat(sessionId, message)
+    fun sendMessage(sessionId: String = SESSION_ID, message: String): Flow<AiEvent> = flow {
+        emitAll(aiChatClient.streamChat(sessionId, message, healthContextBuilder.build()))
+    }
 
     /** 离线直连：本地历史 + 瘦身 system prompt，直接调 DeepSeek。 */
     fun sendDirect(
@@ -166,4 +174,8 @@ class AiChatRepository @Inject constructor(
     } catch (e: Exception) {
         null
     }
+
+    private fun sameMessage(local: AiMessageEntity, server: AiMessageEntity): Boolean =
+        local.role == server.role && local.content == server.content &&
+            kotlin.math.abs(local.createdAt - server.createdAt) <= 2_000L
 }

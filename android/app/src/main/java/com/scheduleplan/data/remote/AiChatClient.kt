@@ -37,9 +37,15 @@ class AiChatClient @Inject constructor(
 
     private val gson = Gson()
 
-    fun streamChat(sessionId: String, message: String): Flow<AiEvent> = callbackFlow {
+    fun streamChat(sessionId: String, message: String, healthSummary: String? = null): Flow<AiEvent> = callbackFlow {
         val body = gson
-            .toJson(mapOf("session_id" to sessionId, "message" to message))
+            .toJson(
+                buildMap {
+                    put("session_id", sessionId)
+                    put("message", message)
+                    healthSummary?.takeIf { it.isNotBlank() }?.let { put("health_summary", it) }
+                }
+            )
             .toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
             .url(BuildConfig.API_BASE_URL + "ai/chat")

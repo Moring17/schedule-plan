@@ -39,8 +39,8 @@ class AiChatRepository @Inject constructor(
      * 拉服务端历史并合并本地离线记录。
      *
      * 不能在补传刚成功时盲目“清空+重建”：服务端历史尚未回显的窗口内会直接丢掉
-     * 已被提前标成 uploaded 的离线消息。只替换已从服务端回显的部分，未回显记录保留
-     * 原 uploaded=false 状态，下一次仍可补推。
+     * 已上传的本地消息。服务端回显同一条时才以服务端版本替换；服务端未返回的本地
+     * 消息（无论 uploaded 状态）都保留，避免空响应、分页截断或回显延迟导致会话消失。
      */
     suspend fun loadRecent(sessionId: String = SESSION_ID, limit: Int = 50): List<AiMessageEntity> {
         val localBefore = aiMessageDao.getRecent(sessionId, 300).reversed()
@@ -61,14 +61,15 @@ class AiChatRepository @Inject constructor(
                     createdAt = parseServerTs(item.createdAt) ?: System.currentTimeMillis()
                 )
             }
-            // 仅保留服务端尚未回显的本地消息（同角色、内容、时间相差不超过 2 秒视为同一条）。
+            // 服务端同一消息覆盖本地；其余本地消息全部保留。
+            // 不能只留 uploaded=false：在线消息也可能因回显延迟/分页未返回而暂时只在本机。
             val localOnly = localBefore.filter { local ->
-                !local.uploaded && remote.none { server -> sameMessage(local, server) }
+                remote.none { server -> sameMessage(local, server) }
             }
+            val merged = (remote + localOnly).sortedBy { it.createdAt }.takeLast(300)
             db.withTransaction {
                 aiMessageDao.clearSession(sessionId)
-                remote.forEach { aiMessageDao.insert(it) }
-                localOnly.forEach { aiMessageDao.insert(it.copy(id = 0)) }
+                merged.forEach { aiMessageDao.insert(it.copy(id = 0)) }
             }
             aiMessageDao.getRecent(sessionId, limit).reversed()
         } catch (e: Exception) {

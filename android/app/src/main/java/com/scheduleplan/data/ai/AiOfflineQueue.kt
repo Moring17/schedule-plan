@@ -8,11 +8,15 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** 离线写队列的三个业务种类（与 ai_pending_writes.kind 对应）。 */
+/** 离线写队列的业务种类（与 ai_pending_writes.kind 对应）。 */
 object PendingKinds {
     const val WHISPER = "whisper"
     const val HERS = "hers"
     const val QUOTE = "quote"
+    const val USER_PROFILE = "user_profile"
+    const val MEMORY_CREATE = "memory_create"
+    const val MEMORY_DELETE = "memory_delete"
+    const val PERSONA = "persona"
 }
 
 /**
@@ -27,8 +31,13 @@ class AiOfflineQueue @Inject constructor(
 
     private val gson = Gson()
 
-    suspend fun enqueue(kind: String, payloadJson: String) {
+    suspend fun enqueue(kind: String, payloadJson: String): Long =
         pendingDao.insert(AiPendingWriteEntity(kind = kind, payload = payloadJson))
+
+    /** 设置类数据采用覆盖语义：离线期间连续编辑只补传最终版本。 */
+    suspend fun replace(kind: String, payloadJson: String) {
+        pendingDao.deleteByKind(kind)
+        enqueue(kind, payloadJson)
     }
 
     suspend fun items(kind: String): List<AiPendingWriteEntity> = pendingDao.getByKind(kind)
@@ -38,7 +47,15 @@ class AiOfflineQueue @Inject constructor(
     /** 尝试把队列里所有种类全部补传；全部成功返回 true。 */
     suspend fun flush(): Boolean {
         var allCleared = true
-        for (kind in listOf(PendingKinds.WHISPER, PendingKinds.HERS, PendingKinds.QUOTE)) {
+        for (kind in listOf(
+            PendingKinds.WHISPER,
+            PendingKinds.HERS,
+            PendingKinds.QUOTE,
+            PendingKinds.USER_PROFILE,
+            PendingKinds.MEMORY_CREATE,
+            PendingKinds.MEMORY_DELETE,
+            PendingKinds.PERSONA
+        )) {
             val rows = pendingDao.getByKind(kind)
             for (row in rows) {
                 val ok = try {
@@ -63,6 +80,25 @@ class AiOfflineQueue @Inject constructor(
             PendingKinds.WHISPER -> api.postWhisper(mapOf("who" to "her", "text" to (map["text"] ?: "")))
             PendingKinds.HERS -> api.postHerDiary(mapOf("text" to (map["text"] ?: "")))
             PendingKinds.QUOTE -> api.postQuote(mapOf("quote" to (map["quote"] ?: ""), "note" to ""))
+            PendingKinds.USER_PROFILE -> api.updateUserProfile(
+                mapOf(
+                    "nickname" to (map["nickname"] ?: ""),
+                    "relationship" to (map["relationship"] ?: ""),
+                    "preferences" to (map["preferences"] ?: ""),
+                    "habits" to (map["habits"] ?: ""),
+                    "notes" to (map["notes"] ?: "")
+                )
+            )
+            PendingKinds.MEMORY_CREATE -> api.createMemory(
+                mapOf(
+                    "content" to (map["content"] ?: ""),
+                    "importance" to (map["importance"]?.toIntOrNull() ?: 3)
+                )
+            )
+            PendingKinds.MEMORY_DELETE -> {
+                api.deleteMemory(map["id"]?.toLongOrNull() ?: return false)
+            }
+            PendingKinds.PERSONA -> api.updatePersona(mapOf("content" to (map["content"] ?: "")))
             else -> return false
         }
         if (!r.isSuccessful) throw IOException("HTTP ${r.code()}")

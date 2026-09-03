@@ -19,4 +19,8 @@ interface AiPendingWriteDao {
 
     @Query("DELETE FROM ai_pending_writes WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    /** 覆盖型离线设置只保留最后一次编辑，避免恢复网络后旧值反写。 */
+    @Query("DELETE FROM ai_pending_writes WHERE kind = :kind")
+    suspend fun deleteByKind(kind: String)
 }

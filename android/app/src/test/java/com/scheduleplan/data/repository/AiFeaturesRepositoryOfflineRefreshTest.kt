@@ -6,6 +6,7 @@ import com.scheduleplan.data.local.dao.AiPendingWriteDao
 import com.scheduleplan.data.local.entity.AiCacheEntity
 import com.scheduleplan.data.local.entity.AiPendingWriteEntity
 import com.scheduleplan.data.remote.AiApiService
+import com.scheduleplan.data.remote.dto.UserProfileData
 import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
@@ -46,6 +47,9 @@ class AiFeaturesRepositoryOfflineRefreshTest {
         }
         override suspend fun deleteById(id: Long) {
             rows.removeAll { it.id == id }
+        }
+        override suspend fun deleteByKind(kind: String) {
+            rows.removeAll { it.kind == kind }
         }
     }
 
@@ -172,5 +176,24 @@ class AiFeaturesRepositoryOfflineRefreshTest {
         val result = repo.refreshPersona()
 
         assertEquals("无缓存离线应返回空人设", "", result)
+    }
+
+    @Test
+    fun updateUserProfile_cachesAndQueuesLatestValue_whenOffline() = runBlocking {
+        val cache = FakeCacheDao()
+        val pending = FakePendingDao()
+        val repo = AiFeaturesRepository(
+            api = offlineApi(),
+            aiCacheDao = cache,
+            offlineQueue = AiOfflineQueue(pending, offlineApi())
+        )
+
+        repo.updateUserProfile(UserProfileData(nickname = "第一次"))
+        repo.updateUserProfile(UserProfileData(nickname = "最终称呼"))
+
+        assertEquals("最终称呼", repo.getUserProfile(allowFetch = false).nickname)
+        val rows = pending.getByKind("user_profile")
+        assertEquals("离线连续编辑只保留最终版本", 1, rows.size)
+        assertEquals(true, rows.single().payload.contains("最终称呼"))
     }
 }

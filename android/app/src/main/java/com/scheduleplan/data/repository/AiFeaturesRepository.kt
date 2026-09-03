@@ -385,12 +385,45 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<MemoryItemDto>>() {}.type
     ) { unwrap(api.getMemories()).orEmpty() }
 
-    suspend fun createMemory(content: String, importance: Int) {
-        api.createMemory(mapOf("content" to content, "importance" to importance))
+    /** 新记忆先写进本地列表；离线时使用负 id 标识待补传的乐观条目。 */
+    suspend fun createMemory(content: String, importance: Int): List<MemoryItemDto> {
+        val cached = getMemories(allowFetch = false)
+        return try {
+            unwrap(api.createMemory(mapOf("content" to content, "importance" to importance)))
+            refreshMemories()
+        } catch (e: Exception) {
+            val rowId = offlineQueue.enqueue(
+                com.scheduleplan.data.ai.PendingKinds.MEMORY_CREATE,
+                gson.toJson(mapOf("content" to content, "importance" to importance.toString()))
+            )
+            val optimistic = cached + MemoryItemDto(
+                id = -rowId,
+                type = "memory",
+                content = content,
+                importance = importance
+            )
+            cacheList("memories", optimistic)
+            optimistic
+        }
     }
 
-    suspend fun deleteMemory(id: Long) {
-        api.deleteMemory(id)
+    /** 删除同样先更新缓存；待补传的新记忆直接撤销对应创建任务。 */
+    suspend fun deleteMemory(id: Long): List<MemoryItemDto> {
+        val updated = getMemories(allowFetch = false).filterNot { it.id == id }
+        cacheList("memories", updated)
+        if (id < 0) {
+            offlineQueue.removeById(-id)
+            return updated
+        }
+        try {
+            unwrap(api.deleteMemory(id))
+        } catch (e: Exception) {
+            offlineQueue.enqueue(
+                com.scheduleplan.data.ai.PendingKinds.MEMORY_DELETE,
+                gson.toJson(mapOf("id" to id.toString()))
+            )
+        }
+        return updated
     }
 
     suspend fun getPersona(allowFetch: Boolean = true): String = cacheOrFetchObject(
@@ -408,7 +441,15 @@ class AiFeaturesRepository @Inject constructor(
     ) { unwrap(api.getPersona())?.content ?: "" }
 
     suspend fun updatePersona(content: String) {
-        api.updatePersona(mapOf("content" to content))
+        writeCache("persona", content)
+        try {
+            unwrap(api.updatePersona(mapOf("content" to content)))
+        } catch (e: Exception) {
+            offlineQueue.replace(
+                com.scheduleplan.data.ai.PendingKinds.PERSONA,
+                gson.toJson(mapOf("content" to content))
+            )
+        }
     }
 
     /** 后端是否可达（心跳状态接口含 DB 查询，可作存活探测）。 */
@@ -448,14 +489,22 @@ class AiFeaturesRepository @Inject constructor(
     ) { unwrap(api.getUserProfile()) ?: UserProfileData() }
 
     suspend fun updateUserProfile(profile: UserProfileData) {
-        api.updateUserProfile(
-            mapOf(
-                "nickname" to profile.nickname,
-                "relationship" to profile.relationship,
-                "preferences" to profile.preferences,
-                "habits" to profile.habits,
-                "notes" to profile.notes
-            )
+        // 先落缓存，离线时编辑立即可见且离线直连上下文能直接读到新称呼。
+        writeCache("user_profile", profile)
+        val payload = mapOf(
+            "nickname" to profile.nickname,
+            "relationship" to profile.relationship,
+            "preferences" to profile.preferences,
+            "habits" to profile.habits,
+            "notes" to profile.notes
         )
+        try {
+            unwrap(api.updateUserProfile(payload))
+        } catch (e: Exception) {
+            offlineQueue.replace(
+                com.scheduleplan.data.ai.PendingKinds.USER_PROFILE,
+                gson.toJson(payload)
+            )
+        }
     }
 }

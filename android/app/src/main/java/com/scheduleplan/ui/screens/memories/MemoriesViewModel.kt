@@ -42,6 +42,7 @@ class MemoriesViewModel @Inject constructor(
     fun load() {
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true) }
+            // 缓存必须先显示：离线补传会等待连接超时，不能挡住记忆页首屏。
             runCatching {
                 val memories = repository.getMemories(allowFetch = false)
                 val persona = repository.getPersona(allowFetch = false)
@@ -59,6 +60,8 @@ class MemoriesViewModel @Inject constructor(
                     )
                 }
             }
+            // 缓存上屏后再异步补传；网络不可达不影响本次读取。
+            viewModelScope.launch { runCatching { repository.flushOfflineWrites() } }
             // 后台刷新：在线时更新为最新数据；离线时保留缓存展示
             runCatching {
                 val memories = repository.refreshMemories()
@@ -100,7 +103,6 @@ class MemoriesViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 repository.createMemory(text, 4)
-                repository.getMemories()
             }.onSuccess { list ->
                 _uiState.update { it.copy(memories = list, memoryInput = "") }
             }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }
@@ -111,7 +113,6 @@ class MemoriesViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 repository.deleteMemory(id)
-                repository.getMemories()
             }.onSuccess { list ->
                 _uiState.update { it.copy(memories = list) }
             }.onFailure { e -> _uiState.update { it.copy(error = e.message) } }

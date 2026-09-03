@@ -3,6 +3,7 @@ package com.scheduleplan.data.ai
 import android.content.Context
 import com.scheduleplan.data.health.GbHealthPreferences
 import com.scheduleplan.data.health.GbHealthSnapshot
+import com.scheduleplan.data.health.HealthContextBuilder
 import com.scheduleplan.data.remote.dto.UserProfileData
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.WhisperItem
@@ -51,7 +52,8 @@ object OfflinePromptRenderer {
         plans: List<PlanLine>,
         health: GbHealthSnapshot?,
         today: String,
-        now: String = ""
+        now: String = "",
+        healthSummary: String? = null
     ): String = buildString {
         append(persona.trim())
         append("\n\n")
@@ -101,7 +103,11 @@ object OfflinePromptRenderer {
             append(hers.takeLast(8).joinToString("\n") { "- ${it.text}" })
         }
 
-        renderHealth(health)
+        if (!healthSummary.isNullOrBlank()) {
+            append("\n\n").append(healthSummary)
+        } else {
+            renderHealth(health)
+        }
         // 当前时间锚点放末尾（离线前缀缓存同理：小时不变前缀稳定）
         if (now.isNotBlank()) {
             append("\n\n【当前时间】$now。「现在/今天/明天」等以此为准。")
@@ -147,6 +153,7 @@ class OfflinePromptBuilder @Inject constructor(
     private val aiFeaturesRepository: AiFeaturesRepository,
     private val planRepository: PlanRepository,
     private val gbHealthPreferences: GbHealthPreferences,
+    private val healthContextBuilder: HealthContextBuilder,
     @ApplicationContext private val context: Context
 ) {
 
@@ -165,6 +172,7 @@ class OfflinePromptBuilder @Inject constructor(
         val hers = runCatching { aiFeaturesRepository.getHerDiary(allowFetch = false) }.getOrDefault(emptyList())
         val plans = runCatching { localPlanLines() }.getOrDefault(emptyList())
         val health = runCatching { gbHealthPreferences.state.first().snapshot }.getOrNull()
+        val healthSummary = runCatching { healthContextBuilder.build() }.getOrNull()
         val nowDt = java.time.LocalDateTime.now()
         val week = arrayOf("一", "二", "三", "四", "五", "六", "日")[nowDt.dayOfWeek.value - 1]
         val now = "${nowDt.year}年${nowDt.monthValue}月${nowDt.dayOfMonth}日 星期$week " +
@@ -180,7 +188,8 @@ class OfflinePromptBuilder @Inject constructor(
             plans = plans,
             health = health,
             today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM-dd")),
-            now = now
+            now = now,
+            healthSummary = healthSummary
         )
     }
 

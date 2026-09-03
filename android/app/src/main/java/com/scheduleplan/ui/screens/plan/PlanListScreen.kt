@@ -29,8 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,8 +78,6 @@ import java.util.Locale
 fun PlanListScreen(
     onNavigateToDetail: (Long) -> Unit,
     onNavigateToCreate: () -> Unit,
-    onNavigateToSearch: () -> Unit,
-    onOpenSettings: () -> Unit,
     viewModel: PlanListViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -99,10 +95,6 @@ fun PlanListScreen(
     Column(
         modifier = Modifier.fillMaxSize()
     ) {
-        PlanHeader(
-            onSearch = onNavigateToSearch,
-            onSettings = onOpenSettings
-        )
         SyncStatusBar(syncState = uiState.syncState)
         ViewModeSelector(
             selected = uiState.viewMode,
@@ -245,40 +237,6 @@ fun PlanListScreen(
                 TextButton(onClick = { pendingDelete = null }) { Text("取消") }
             }
         )
-    }
-}
-
-@Composable
-private fun PlanHeader(
-    onSearch: () -> Unit,
-    onSettings: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "计划",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onSettings) {
-            Icon(
-                Icons.Default.Settings,
-                contentDescription = "设置",
-                tint = MaterialTheme.colorScheme.primary
-            )
-        }
-        IconButton(onClick = onSearch) {
-            Icon(
-                Icons.Default.Search,
-                contentDescription = "搜索",
-                tint = MaterialTheme.colorScheme.primary
-            )
-        }
     }
 }
 

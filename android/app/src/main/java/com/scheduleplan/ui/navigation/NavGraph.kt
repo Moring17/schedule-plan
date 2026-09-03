@@ -51,6 +51,9 @@ fun NavGraph(navController: NavHostController) {
                 },
                 onOpenHealthTrend = {
                     navController.navigate(Screen.HealthTrend.route)
+                },
+                onOpenTagManage = {
+                    navController.navigate(Screen.TagManage.route)
                 }
             )
         }

@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.scheduleplan.data.prefs.ThemeStyle
+import com.scheduleplan.ui.shell.FullscreenScaffold
 import com.scheduleplan.ui.theme.LocalThemeStyle
 
 @Composable
@@ -38,53 +39,7 @@ fun CompanionScaffold(
     onBack: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val darkTheme = isSystemInDarkTheme()
-    val themeStyle = LocalThemeStyle.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = if (darkTheme) {
-                        listOf(Color.Transparent, Color.Transparent)
-                    } else if (themeStyle == ThemeStyle.LIQUID) {
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
-                        )
-                    } else {
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                            Color.Transparent
-                        )
-                    }
-                )
-            )
-            .statusBarsPadding()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-            }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .weight(1f)
-                .padding(horizontal = 14.dp),
-            content = content
-        )
-    }
+    FullscreenScaffold(title = title, onBack = onBack, content = content)
 }
 
 /** 页面顶部说明文字（统一风格）。 */

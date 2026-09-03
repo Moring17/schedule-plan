@@ -23,39 +23,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.ChatBubble
 import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.Psychology
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -64,24 +50,15 @@ import com.scheduleplan.data.ai.MessageTimeStamp
 import com.scheduleplan.data.prefs.AvatarFrame
 import com.scheduleplan.data.prefs.ThinkingStyle
 import com.scheduleplan.data.prefs.ThemeSettings
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(
-    onOpenWhispers: () -> Unit = {},
-    onOpenCalendar: () -> Unit = {},
-    onOpenDiary: () -> Unit = {},
-    onOpenMemories: () -> Unit = {},
-    onOpenSettings: () -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     // 发送后无条件跳到底部（瞬时 scrollToItem，不用动画——多次动画滚动会互斥失败导致列表卡在原位）
@@ -133,184 +110,67 @@ fun ChatScreen(
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = MaterialTheme.colorScheme.surface,
-                drawerContentColor = MaterialTheme.colorScheme.onSurface
-            ) {
-                Text(
-                    text = "Partner 的家",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(20.dp, 28.dp, 20.dp, 14.dp)
-                )
-                SidebarItem(Icons.Outlined.ChatBubble, "悄悄话") {
-                    scope.launch { drawerState.close() }
-                    onOpenWhispers()
-                }
-                SidebarItem(Icons.Outlined.CalendarMonth, "日历") {
-                    scope.launch { drawerState.close() }
-                    onOpenCalendar()
-                }
-                SidebarItem(Icons.AutoMirrored.Outlined.MenuBook, "日记") {
-                    scope.launch { drawerState.close() }
-                    onOpenDiary()
-                }
-                SidebarItem(Icons.Outlined.Psychology, "记忆") {
-                    scope.launch { drawerState.close() }
-                    onOpenMemories()
-                }
-                SidebarItem(Icons.Outlined.Settings, "设置") {
-                    scope.launch { drawerState.close() }
-                    onOpenSettings()
-                }
-            }
-        }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
     ) {
-        Column(
+        LazyColumn(
+            state = listState,
             modifier = Modifier
-                .fillMaxSize()
-        ) {
-            PartnerTopBar(
-                connection = state.connection,
-                direct = state.direct,
-                onTitleClick = { scope.launch { drawerState.open() } }
+                .weight(1f)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = 14.dp,
+                vertical = 12.dp
             )
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = 14.dp,
-                    vertical = 12.dp
+        ) {
+            if (state.messages.isEmpty() && state.streaming == null) {
+                item { EmptyHint() }
+            }
+            itemsIndexed(state.messages, key = { _, it -> it.id }) { index, message ->
+                val prevTs = state.messages.getOrNull(index - 1)?.createdAt ?: 0L
+                MessageBubble(
+                    message = message,
+                    themeSettings = themeSettings,
+                    showTimeLabel = MessageTimeStamp.uiLabel(message.createdAt, prevTs)
                 )
-            ) {
-                if (state.messages.isEmpty() && state.streaming == null) {
-                    item { EmptyHint() }
-                }
-                itemsIndexed(state.messages, key = { _, it -> it.id }) { index, message ->
-                    val prevTs = state.messages.getOrNull(index - 1)?.createdAt ?: 0L
+            }
+            state.streaming?.let { streaming ->
+                val prevTs = state.messages.lastOrNull()?.createdAt ?: 0L
+                item(key = "streaming") {
                     MessageBubble(
-                        message = message,
-                        themeSettings = themeSettings,
-                        showTimeLabel = MessageTimeStamp.uiLabel(message.createdAt, prevTs)
+                        streaming,
+                        themeSettings,
+                        showTimeLabel = MessageTimeStamp.uiLabel(streaming.createdAt, prevTs)
                     )
                 }
-                state.streaming?.let { streaming ->
-                    val prevTs = state.messages.lastOrNull()?.createdAt ?: 0L
-                    item(key = "streaming") {
-                        MessageBubble(
-                            streaming,
-                            themeSettings,
-                            showTimeLabel = MessageTimeStamp.uiLabel(streaming.createdAt, prevTs)
-                        )
-                    }
-                }
-                if (state.connection == ChatConnection.STREAMING &&
-                    state.streaming == null &&
-                    state.toolStatus == null
-                ) {
-                    item(key = "waiting") { WaitingBubble(state.direct) }
-                }
-                state.toolStatus?.let { status ->
-                    item(key = "tool") { ToolStatusRow(status) }
-                }
-                if (state.connection == ChatConnection.ERROR) {
-                    item(key = "error") {
-                        ErrorBanner(
-                            message = state.error ?: "连接失败",
-                            onRetry = { viewModel.send() }
-                        )
-                    }
+            }
+            if (state.connection == ChatConnection.STREAMING &&
+                state.streaming == null &&
+                state.toolStatus == null
+            ) {
+                item(key = "waiting") { WaitingBubble(state.direct) }
+            }
+            state.toolStatus?.let { status ->
+                item(key = "tool") { ToolStatusRow(status) }
+            }
+            if (state.connection == ChatConnection.ERROR) {
+                item(key = "error") {
+                    ErrorBanner(
+                        message = state.error ?: "连接失败",
+                        onRetry = { viewModel.send() }
+                    )
                 }
             }
-
-            InputBar(
-                text = state.input,
-                enabled = state.connection != ChatConnection.STREAMING,
-                onChange = viewModel::onInputChange,
-                onSend = viewModel::send
-            )
         }
-    }
-}
 
-@Composable
-private fun SidebarItem(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.primary
+        InputBar(
+            text = state.input,
+            enabled = state.connection != ChatConnection.STREAMING,
+            onChange = viewModel::onInputChange,
+            onSend = viewModel::send
         )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge
-        )
-    }
-}
-
-@Composable
-private fun PartnerTopBar(
-    connection: ChatConnection,
-    direct: Boolean,
-    onTitleClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onTitleClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Menu,
-            contentDescription = "菜单",
-            tint = MaterialTheme.colorScheme.primary
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "Partner",
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(
-                    when {
-                        connection == ChatConnection.STREAMING -> MaterialTheme.colorScheme.tertiary
-                        connection == ChatConnection.ERROR -> MaterialTheme.colorScheme.error
-                        else -> MaterialTheme.colorScheme.primary
-                    }
-                )
-        )
-        if (direct) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "离线直连",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            )
-        }
     }
 }
 

@@ -11,6 +11,7 @@ import javax.inject.Singleton
 /** 离线写队列的业务种类（与 ai_pending_writes.kind 对应）。 */
 object PendingKinds {
     const val WHISPER = "whisper"
+    const val WHISPER_DELETE = "whisper_delete"
     const val HERS = "hers"
     const val QUOTE = "quote"
     const val USER_PROFILE = "user_profile"
@@ -49,6 +50,7 @@ class AiOfflineQueue @Inject constructor(
         var allCleared = true
         for (kind in listOf(
             PendingKinds.WHISPER,
+            PendingKinds.WHISPER_DELETE,
             PendingKinds.HERS,
             PendingKinds.QUOTE,
             PendingKinds.USER_PROFILE,
@@ -78,6 +80,7 @@ class AiOfflineQueue @Inject constructor(
             as? Map<String, String> ?: return false
         val r = when (kind) {
             PendingKinds.WHISPER -> api.postWhisper(mapOf("who" to "her", "text" to (map["text"] ?: "")))
+            PendingKinds.WHISPER_DELETE -> api.deleteWhisper(map["id"]?.toLongOrNull() ?: return false)
             PendingKinds.HERS -> api.postHerDiary(mapOf("text" to (map["text"] ?: "")))
             PendingKinds.QUOTE -> api.postQuote(mapOf("quote" to (map["quote"] ?: ""), "note" to ""))
             PendingKinds.USER_PROFILE -> api.updateUserProfile(

@@ -38,23 +38,16 @@ class WhispersViewModel @Inject constructor(
     fun load() {
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null) }
-            runCatching { repository.flushOfflineWrites() }
+            // 缓存优先，离线补传不能阻塞悄悄话页面首屏和输入。
             runCatching { repository.getWhispers(allowFetch = false) }
                 .onSuccess { list -> _uiState.update { it.copy(whispers = list, loading = false) } }
-            runCatching { repository.refreshWhispers() }
-                .onSuccess { list ->
-                    _uiState.update { it.copy(whispers = list, loading = false, error = null) }
-                }
-                .onFailure { e ->
-                    _uiState.update { st ->
-                        if (st.whispers.isEmpty()) {
-                            st.copy(loading = false, error = e.message)
-                        } else {
-                            st.copy(loading = false)
-                        }
-                    }
-                }
             mergePending()
+            viewModelScope.launch {
+                runCatching { repository.flushOfflineWrites() }
+                runCatching { repository.refreshWhispers() }
+                    .onSuccess { list -> _uiState.update { it.copy(whispers = list, error = null) } }
+                mergePending()
+            }
         }
     }
 
@@ -73,38 +66,14 @@ class WhispersViewModel @Inject constructor(
         if (text.isEmpty() || _uiState.value.loading) return
         viewModelScope.launch {
             val list = repository.postWhisper("her", text)
-            _uiState.update { st ->
-                if (list != null) {
-                    st.copy(whispers = list, input = "", error = null)
-                } else {
-                    // 断网：已入离线队列，乐观展示一条（负 id），联网后自动补传
-                    st.copy(
-                        whispers = st.whispers.filterNot { it.id < 0 } +
-                            runCatching { repository.pendingWhispers() }.getOrDefault(emptyList()),
-                        input = "",
-                        error = null
-                    )
-                }
-            }
+            _uiState.update { it.copy(whispers = list, input = "", error = null) }
         }
     }
 
     fun delete(id: Long) {
         viewModelScope.launch {
-            if (id < 0) {
-                // 还没补传的草稿：直接从队列移除
-                runCatching { repository.removePendingWrite("whisper", id) }
-                _uiState.update { st -> st.copy(whispers = st.whispers.filterNot { it.id == id }) }
-                return@launch
-            }
             val list = repository.deleteWhisper(id)
-            _uiState.update { st ->
-                if (list != null) {
-                    st.copy(whispers = list, error = null)
-                } else {
-                    st.copy(error = "没删掉——网络不通，稍后再试")
-                }
-            }
+            _uiState.update { it.copy(whispers = list, error = null) }
         }
     }
 }

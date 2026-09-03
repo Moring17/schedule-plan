@@ -165,28 +165,51 @@ class AiFeaturesRepository @Inject constructor(
         object : TypeToken<List<WhisperItem>>() {}.type
     ) { unwrap(api.getWhispers()).orEmpty() }
 
-    /** 发一条悄悄话；成功后刷新缓存并返回最新列表，失败入离线队列返回 null。 */
-    suspend fun postWhisper(who: String, text: String): List<WhisperItem>? = try {
+    /** 离线新增先写缓存并使用负 id 展示；恢复联网后由队列补传。 */
+    suspend fun postWhisper(who: String, text: String): List<WhisperItem> = try {
         unwrap(api.postWhisper(mapOf("who" to who, "text" to text)))
-        refreshWhispersIfPossible()
+        refreshWhispersIfPossible() ?: getWhispers(allowFetch = false)
     } catch (e: Exception) {
-        offlineQueue.enqueue(com.scheduleplan.data.ai.PendingKinds.WHISPER, """{"text":${gson.toJson(text)}}""")
-        null
+        val rowId = offlineQueue.enqueue(
+            com.scheduleplan.data.ai.PendingKinds.WHISPER,
+            gson.toJson(mapOf("who" to who, "text" to text))
+        )
+        val optimistic = getWhispers(allowFetch = false) + WhisperItem(
+            id = -rowId,
+            who = who,
+            text = text
+        )
+        cacheList("whispers", optimistic)
+        optimistic
     }
 
-    suspend fun deleteWhisper(id: Long): List<WhisperItem>? = try {
-        unwrap(api.deleteWhisper(id))
-        refreshWhispersIfPossible()
-    } catch (e: Exception) {
-        null
+    /** 离线删除立即从缓存隐藏；服务器已有记录则进入删除补传队列。 */
+    suspend fun deleteWhisper(id: Long): List<WhisperItem> {
+        val updated = getWhispers(allowFetch = false).filterNot { it.id == id }
+        cacheList("whispers", updated)
+        if (id < 0) {
+            offlineQueue.removeById(-id)
+            return updated
+        }
+        return try {
+            unwrap(api.deleteWhisper(id))
+            refreshWhispersIfPossible() ?: updated
+        } catch (e: Exception) {
+            offlineQueue.enqueue(
+                com.scheduleplan.data.ai.PendingKinds.WHISPER_DELETE,
+                gson.toJson(mapOf("id" to id.toString()))
+            )
+            updated
+        }
     }
 
     // --- 离线写队列访问器（渲染乐观条目 / 删除待传草稿 / 补传） ---
 
     suspend fun pendingWhispers(): List<WhisperItem> =
         offlineQueue.items(com.scheduleplan.data.ai.PendingKinds.WHISPER).map { row ->
-            val text = gson.fromJson(row.payload, Map::class.java)["text"]?.toString() ?: ""
-            WhisperItem(id = -row.id, who = "her", text = text)
+            val payload = gson.fromJson(row.payload, Map::class.java)
+            val text = payload["text"]?.toString() ?: ""
+            WhisperItem(id = -row.id, who = payload["who"]?.toString() ?: "her", text = text)
         }
 
     suspend fun pendingHerDiary(): List<HerDiaryItem> =

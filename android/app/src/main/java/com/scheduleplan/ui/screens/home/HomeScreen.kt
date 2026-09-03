@@ -418,9 +418,8 @@ private val sleepPhaseColors = listOf(
 )
 
 /**
- * 睡眠阶段条：轨道是本地真实 0–24 时；夜间跨日时在两端续接。
- * GB 当前只给出各阶段总时长、没有阶段逐段的真实起止，故阶段内部按总时长顺排，
- * 但整个睡眠窗口严格使用 [GbSleepSession.startTs]/[GbSleepSession.endTs] 定位。
+ * 睡眠阶段条：只展示实际睡眠窗口的起止时间，不用 0–24 小时整日轨道填充。
+ * GB 当前只给出各阶段总时长、没有阶段逐段的真实起止，故阶段内部按总时长顺排。
  */
 @Composable
 private fun SleepPhaseBar(sleep: GbSleepSession?) {
@@ -443,9 +442,6 @@ private fun SleepPhaseBar(sleep: GbSleepSession?) {
         }
         return
     }
-    val zone = ZoneId.systemDefault()
-    val dayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
-    val trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
     Column(modifier = Modifier.fillMaxWidth()) {
         Canvas(
             modifier = Modifier
@@ -453,44 +449,23 @@ private fun SleepPhaseBar(sleep: GbSleepSession?) {
                 .height(12.dp)
         ) {
         val barHeight = 12.dp.toPx()
-        val dayMs = 24 * 60 * 60 * 1000L
-        drawRoundRect(
-            color = trackColor,
-            topLeft = Offset.Zero,
-            size = androidx.compose.ui.geometry.Size(size.width, barHeight),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
-        )
-        fun drawWindow(fromMs: Long, toMs: Long, color: Color) {
-            var cursor = fromMs
-            while (cursor < toMs) {
-                val offset = Math.floorMod(cursor - dayStart, dayMs)
-                val chunk = minOf(toMs - cursor, dayMs - offset)
-                val left = offset.toFloat() / dayMs * size.width
-                val width = chunk.toFloat() / dayMs * size.width
-                drawRect(
-                    color = color.copy(alpha = 0.65f),
-                    topLeft = Offset(left, 0f),
-                    size = androidx.compose.ui.geometry.Size(width, barHeight)
-                )
-                cursor += chunk
-            }
-        }
-        var cursor = sleep.startTs
+        var x = 0f
         phases.forEachIndexed { index, minutes ->
             if (minutes <= 0) return@forEachIndexed
-            // 阶段比例缩放到实际 start–end 窗口，处理总时长字段与时间差偶有不等的情况。
-            val phaseDuration = (durationMs * minutes / phases.sum()).coerceAtLeast(1L)
-            val end = minOf(cursor + phaseDuration, sleep.endTs)
-            drawWindow(cursor, end, sleepPhaseColors[index])
-            cursor = end
+            val width = size.width * minutes / phases.sum().toFloat()
+            drawRect(
+                color = sleepPhaseColors[index].copy(alpha = 0.65f),
+                topLeft = Offset(x, 0f),
+                size = androidx.compose.ui.geometry.Size(width, barHeight)
+            )
+            x += width
         }
-        if (cursor < sleep.endTs) drawWindow(cursor, sleep.endTs, sleepPhaseColors.last())
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            listOf("0时", "12时", "24时").forEach { label ->
+            listOf(formatClock(sleep.startTs), formatClock(sleep.endTs)).forEach { label ->
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelSmall,

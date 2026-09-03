@@ -240,7 +240,7 @@ class GadgetbridgeImporter @Inject constructor(
     }
 
     /** 解析最近 N 天的每日健康聚合：汇总表为主、明细表兜底步数/心率；
-     *  夜间睡眠按醒来日归档，保证今天的趋势不提前出现今夜尚未结束的睡眠。 */
+     *  夜间睡眠按醒来日前一晚归档，与 Home 睡眠卡的日期规则一致。 */
     internal fun parseDailyHistory(
         file: java.io.File,
         days: Int = HISTORY_DAYS
@@ -321,8 +321,8 @@ class GadgetbridgeImporter @Inject constructor(
                 }
             }
 
-            // 睡眠表：按醒来日挂靠取最长夜间段（不用 IS_AWAKE 过滤，见排障 4.36）。
-            // Watch 6 的 TIMESTAMP 语义在不同导出版本并不稳定，以 WAKEUP_TIME 作为归属日。
+            // 睡眠表：按醒来日前一晚挂靠取最长夜间段（不用 IS_AWAKE 过滤，见排障 4.36）。
+            // Watch 6 的 TIMESTAMP 语义在不同导出版本并不稳定，以 WAKEUP_TIME - 1 天归属。
             runCatching {
                 db.query(
                     "XIAOMI_SLEEP_TIME_SAMPLE",
@@ -338,7 +338,7 @@ class GadgetbridgeImporter @Inject constructor(
                 while (c.moveToNext()) {
                     val totalMin = c.getInt(2)
                     if (totalMin <= 0) continue
-                    val day = Instant.ofEpochMilli(normalizeMs(c.getLong(1))).atZone(zone).toLocalDate()
+                    val day = Instant.ofEpochMilli(normalizeMs(c.getLong(1))).atZone(zone).toLocalDate().minusDays(1)
                     // 趋势的当天保留为空：睡眠只展示截至昨天已经完整结束的一晚。
                     if (!day.isBefore(today)) continue
                     val session = GbSleepSession(

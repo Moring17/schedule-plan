@@ -1,7 +1,7 @@
 package com.scheduleplan.ui.screens.memories
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,12 +16,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,11 +26,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.ui.screens.partner.BottomInputBar
 import com.scheduleplan.ui.screens.partner.CardSurface
 import com.scheduleplan.ui.screens.partner.CompanionScaffold
+import com.scheduleplan.ui.screens.partner.PageHint
 import com.scheduleplan.ui.screens.partner.SectionTitle
 
 @Composable
@@ -42,28 +39,7 @@ fun MemoriesScreen(
     viewModel: MemoriesViewModel = hiltViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-
-    // SillyTavern 角色卡（PNG 或 JSON）：读文件字节 + 文件名，交给 VM 解析填充
-    val cardPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri ?: return@rememberLauncherForActivityResult
-        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val bytes = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            }.getOrNull() ?: return@launch
-            val name = context.contentResolver.query(
-                uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null
-            )?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-            viewModel.importCharacterCard(name, bytes)
-        }
-    }
-
-    CompanionScaffold(title = "记忆", onBack = onBack) {
+    CompanionScaffold(title = "记忆库", onBack = onBack) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -71,113 +47,46 @@ fun MemoriesScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             item {
-                SectionTitle("他记得的事（${state.memories.size}）")
+                CardSurface(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Text(
+                            text = "她记得的事（${state.memories.size}）",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        PageHint("这里保存长期事实与相处细节。人物资料和人设已移到「人物」页面。")
+                    }
+                }
             }
-            items(state.memories, key = { it.id }) { memory ->
-                MemoryRow(memory, onDelete = { viewModel.deleteMemory(memory.id) })
+            item { SectionTitle("全部记忆") }
+            if (state.memories.isEmpty()) {
+                item {
+                    Text(
+                        text = "还没有长期记忆。可以手动写下一件希望她记住的事。",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    )
+                }
+            } else {
+                items(state.memories, key = { it.id }) { memory ->
+                    MemoryRow(memory, onDelete = { viewModel.deleteMemory(memory.id) })
+                }
             }
             item {
                 BottomInputBar(
                     value = state.memoryInput,
                     onChange = viewModel::onMemoryInputChange,
-                    placeholder = "让他记住…",
+                    placeholder = "让她记住…",
                     actionLabel = "记住",
                     onAction = viewModel::addMemory
                 )
             }
-
-            item {
-                SectionTitle("你是谁（让 Partner 熟悉你）")
-            }
-            item {
-                CardSurface(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ProfileField(
-                            label = "称呼（希望我怎么叫你）",
-                            value = state.profile.nickname,
-                            onChange = viewModel::onNicknameChange,
-                            singleLine = true
-                        )
-                        ProfileField(
-                            label = "关系（我是你的谁）",
-                            value = state.profile.relationship,
-                            onChange = viewModel::onRelationshipChange,
-                            singleLine = true
-                        )
-                        ProfileField(
-                            label = "偏好（喜欢 / 不喜欢）",
-                            value = state.profile.preferences,
-                            onChange = viewModel::onPreferencesChange
-                        )
-                        ProfileField(
-                            label = "习惯（作息 / 日常）",
-                            value = state.profile.habits,
-                            onChange = viewModel::onHabitsChange
-                        )
-                        ProfileField(
-                            label = "其他（想让我知道的）",
-                            value = state.profile.notes,
-                            onChange = viewModel::onNotesChange
-                        )
-                        Text(
-                            text = if (state.profileDirty) "保存个性化" else "已保存",
-                            color = if (state.profileDirty) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable(enabled = state.profileDirty) { viewModel.saveUserProfile() }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
-
-            item {
-                SectionTitle("关于他（Partner 的人设，可编辑）")
-            }
-            item {
-                OutlinedTextField(
-                    value = state.persona,
-                    onValueChange = viewModel::onPersonaChange,
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 5,
-                    maxLines = 12,
-                    shape = RoundedCornerShape(12.dp)
-                )
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            state.error?.let { error ->
+                item {
                     Text(
-                        text = if (state.personaDirty) "保存人设" else "已保存",
-                        color = if (state.personaDirty) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable(enabled = state.personaDirty) { viewModel.savePersona() }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
-                    )
-                    Text(
-                        text = "导入角色卡（SillyTavern）",
-                        color = MaterialTheme.colorScheme.primary,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { cardPicker.launch(arrayOf("image/png", "application/json")) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                        text = error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
             }
@@ -186,39 +95,19 @@ fun MemoriesScreen(
 }
 
 @Composable
-private fun ProfileField(
-    label: String,
-    value: String,
-    onChange: (String) -> Unit,
-    singleLine: Boolean = false
-) {
-    Column {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        OutlinedTextField(
-            value = value,
-            onValueChange = onChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = singleLine,
-            minLines = if (singleLine) 1 else 2,
-            maxLines = if (singleLine) 1 else 5,
-            shape = RoundedCornerShape(10.dp)
-        )
-    }
-}
-
-@Composable
 private fun MemoryRow(item: MemoryItemDto, onDelete: () -> Unit) {
+    val layer = when (item.importance) {
+        5 -> "L3"
+        3, 4 -> "L2"
+        else -> "L1"
+    }
     CardSurface(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "${item.importance}",
+                text = layer,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
@@ -234,7 +123,7 @@ private fun MemoryRow(item: MemoryItemDto, onDelete: () -> Unit) {
             )
             Icon(
                 imageVector = Icons.Filled.Delete,
-                contentDescription = "删除",
+                contentDescription = "删除记忆",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clickable { onDelete() }
             )

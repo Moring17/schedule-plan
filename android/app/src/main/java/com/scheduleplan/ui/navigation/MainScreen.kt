@@ -55,6 +55,7 @@ fun MainScreen(
     onOpenWhispers: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenDiary: () -> Unit,
+    onOpenPeople: () -> Unit,
     onOpenMemories: () -> Unit,
     onOpenPlanSync: () -> Unit,
     onOpenHealthSync: () -> Unit,
@@ -131,7 +132,7 @@ fun MainScreen(
                 DrawerDestination.WHISPERS -> onOpenWhispers()
                 DrawerDestination.CALENDAR -> onOpenCalendar()
                 DrawerDestination.DIARY -> onOpenDiary()
-                DrawerDestination.PEOPLE,
+                DrawerDestination.PEOPLE -> onOpenPeople()
                 DrawerDestination.MEMORIES -> onOpenMemories()
             }
         },

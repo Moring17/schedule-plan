@@ -49,7 +49,6 @@ class ChatViewModel @Inject constructor(
         }
         viewModelScope.launch {
             repository.observeMessages().collect { rows ->
-                android.util.Log.d("ChatFlow", "observeMessages emitted size=${rows.size}")
                 _uiState.update { st ->
                     st.copy(
                         messages = rows.map {
@@ -123,19 +122,13 @@ class ChatViewModel @Inject constructor(
             )
         }
         sendJob = viewModelScope.launch {
-            val tProbe0 = System.currentTimeMillis()
             val useDirect = shouldGoDirect()
-            android.util.Log.d(
-                "ChatFlow",
-                "send useDirect=$useDirect probeMs=${System.currentTimeMillis() - tProbe0} text=$text"
-            )
             _uiState.update { it.copy(direct = useDirect) }
             if (useDirect) {
                 sendViaDirect(text)
             } else {
                 sendViaBackend(text)
             }
-            android.util.Log.d("ChatFlow", "send finished")
         }
     }
 
@@ -145,7 +138,6 @@ class ChatViewModel @Inject constructor(
      */
     private suspend fun shouldGoDirect(): Boolean {
         if (!directSettings.usable) {
-            android.util.Log.d("ChatFlow", "direct disabled, go backend")
             return false
         }
         // 探测走 probeBackend 缓存：后端离线时最多 800ms 判定，不再每次等 3 秒
@@ -172,7 +164,6 @@ class ChatViewModel @Inject constructor(
                 is AiEvent.ToolResult -> Unit
                 is AiEvent.Done -> Unit
                 is AiEvent.Error -> {
-                    android.util.Log.d("ChatFlow", "backend SSE error: ${event.message}")
                     _uiState.update {
                         it.copy(
                             connection = ChatConnection.ERROR,
@@ -189,7 +180,6 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun sendViaDirect(text: String) {
-        val t0 = System.currentTimeMillis()
         val systemPrompt = try {
             offlinePromptBuilder.build()
         } catch (e: Exception) {
@@ -202,26 +192,17 @@ class ChatViewModel @Inject constructor(
             }
             return
         }
-        val t1 = System.currentTimeMillis()
-        android.util.Log.d("ChatFlow", "direct prompt build ms=${t1 - t0}")
         val content = StringBuilder()
         val thinking = StringBuilder()
         // 先取历史快照再落本地，刚发的这条只经 message 参数发给模型一次
         val history = repository.recentTurns()
-        val t2 = System.currentTimeMillis()
-        android.util.Log.d("ChatFlow", "direct history ms=${t2 - t1} turns=${history.size}")
         repository.insertMessage(role = "user", content = text, uploaded = false)
-        var firstEventAt = 0L
         repository.sendDirect(
             settings = directSettings,
             systemPrompt = systemPrompt,
             history = history,
             message = text
         ).collect { event ->
-            if (firstEventAt == 0L && event is AiEvent.Thinking) {
-                firstEventAt = System.currentTimeMillis()
-                android.util.Log.d("ChatFlow", "direct first thinking ms=${firstEventAt - t2}")
-            }
             when (event) {
                 is AiEvent.Thinking -> {
                     thinking.append(event.text)
@@ -255,7 +236,6 @@ class ChatViewModel @Inject constructor(
             return
         }
         val finalContent = content.toString()
-        android.util.Log.d("ChatFlow", "finishStreaming len=${finalContent.length} uploaded=$uploaded")
         if (finalContent.isBlank()) {
             // 流结束但一个字都没收到：按失败处理，绝不无声吞掉
             _uiState.update {

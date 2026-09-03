@@ -178,7 +178,6 @@ class DirectChatClient @Inject constructor(
                     t != null -> "直连失败：${t.message}"
                     else -> "直连失败：无法连接 DeepSeek"
                 }
-                android.util.Log.d("ChatFlow", "direct SSE onFailure: $msg")
                 trySendBlocking(RoundEvent.Error(msg))
                 close()
             }

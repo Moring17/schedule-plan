@@ -38,9 +38,7 @@ class AiChatRepository @Inject constructor(
         val unuploaded = aiMessageDao.getUnuploaded(sessionId)
         return try {
             if (unuploaded.isNotEmpty()) {
-                android.util.Log.d("ChatFlow", "import start n=${unuploaded.size}")
-                val ok = tryImportHistory(sessionId, unuploaded)
-                android.util.Log.d("ChatFlow", "import done ok=$ok")
+                tryImportHistory(sessionId, unuploaded)
             }
             val resp = aiApiService.getHistory(sessionId, limit)
             val items = resp.body()?.data.orEmpty()
@@ -99,12 +97,8 @@ class AiChatRepository @Inject constructor(
         if (resp.isSuccessful) {
             aiMessageDao.markAllUploaded(sessionId)
             true
-        } else {
-            android.util.Log.d("ChatFlow", "import http ${resp.code()} ${resp.errorBody()?.string()?.take(200)}")
-            false
-        }
+        } else false
     } catch (e: Exception) {
-        android.util.Log.d("ChatFlow", "import exception", e)
         false
     }
 

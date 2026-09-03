@@ -67,7 +67,6 @@ class AiChatClient @Inject constructor(
             ) {
                 val msg = t?.message
                     ?: "连接失败（HTTP ${response?.code ?: "?"}）"
-                android.util.Log.d("ChatFlow", "SSE onFailure: $msg")
                 trySendBlocking(AiEvent.Error(msg))
                 close()
             }

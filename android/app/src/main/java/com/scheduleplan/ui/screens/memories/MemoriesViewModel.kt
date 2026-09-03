@@ -16,6 +16,7 @@ data class MemoriesUiState(
     val loading: Boolean = false,
     val memories: List<MemoryItemDto> = emptyList(),
     val memoryInput: String = "",
+    val editor: MemoryItemDto? = null,
     val error: String? = null
 )
 
@@ -74,6 +75,52 @@ class MemoriesViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { repository.deleteMemory(id) }
                 .onSuccess { memories -> _uiState.update { it.copy(memories = memories) } }
+                .onFailure { error -> _uiState.update { it.copy(error = error.message) } }
+        }
+    }
+
+    fun setInjectionEnabled(memory: MemoryItemDto, enabled: Boolean) {
+        val changed = memory.copy(injectionEnabled = enabled)
+        viewModelScope.launch {
+            runCatching { repository.updateMemory(changed) }
+                .onSuccess { memories -> _uiState.update { it.copy(memories = memories) } }
+                .onFailure { error -> _uiState.update { it.copy(error = error.message) } }
+        }
+    }
+
+    fun openEditor(memory: MemoryItemDto) {
+        _uiState.update { it.copy(editor = memory) }
+    }
+
+    fun closeEditor() {
+        _uiState.update { it.copy(editor = null) }
+    }
+
+    fun editContent(value: String) {
+        _uiState.update { state -> state.copy(editor = state.editor?.copy(content = value)) }
+    }
+
+    fun editLayer(value: String) {
+        val importance = when (value) { "L1" -> 2; "L2" -> 4; else -> 5 }
+        _uiState.update { state -> state.copy(editor = state.editor?.copy(layer = value, importance = importance)) }
+    }
+
+    fun editStatus(value: String) {
+        _uiState.update { state ->
+            state.copy(editor = state.editor?.copy(status = value, injectionEnabled = if (value == "pending") false else state.editor.injectionEnabled))
+        }
+    }
+
+    fun editInjection(value: Boolean) {
+        _uiState.update { state -> state.copy(editor = state.editor?.copy(injectionEnabled = value)) }
+    }
+
+    fun saveEditor() {
+        val editor = _uiState.value.editor ?: return
+        if (editor.content.isBlank()) return
+        viewModelScope.launch {
+            runCatching { repository.updateMemory(editor) }
+                .onSuccess { memories -> _uiState.update { it.copy(memories = memories, editor = null) } }
                 .onFailure { error -> _uiState.update { it.copy(error = error.message) } }
         }
     }

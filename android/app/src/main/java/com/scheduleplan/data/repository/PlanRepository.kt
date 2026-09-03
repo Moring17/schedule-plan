@@ -64,6 +64,10 @@ class PlanRepository @Inject constructor(
     fun searchPlans(keyword: String): Flow<List<Plan>> =
         planDao.searchPlans(keyword).map { list -> list.map { it.toDomain() } }
 
+    /** Plan 同步页使用：只暴露离线创建、尚未补推的计划。 */
+    fun observePendingPlanCreates(): Flow<List<Plan>> =
+        pendingSyncDao.observePendingPlanCreates().map { list -> list.map { it.toDomain() } }
+
     suspend fun createPlan(plan: Plan): Long {
         val now = System.currentTimeMillis()
         val entity = PlanEntity(

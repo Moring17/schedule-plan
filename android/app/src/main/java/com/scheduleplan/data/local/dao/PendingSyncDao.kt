@@ -5,12 +5,23 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.scheduleplan.data.local.entity.PendingSyncEntity
+import com.scheduleplan.data.local.entity.PlanEntity
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PendingSyncDao {
 
     @Query("SELECT * FROM pending_syncs ORDER BY created_at ASC, id ASC")
     suspend fun getAll(): List<PendingSyncEntity>
+
+    @Query(
+        "SELECT plans.* FROM plans INNER JOIN pending_syncs " +
+            "ON pending_syncs.entity_id = plans.id " +
+            "WHERE pending_syncs.entity_type = 'plan' " +
+            "AND pending_syncs.action = 'create' " +
+            "ORDER BY pending_syncs.created_at ASC"
+    )
+    fun observePendingPlanCreates(): Flow<List<PlanEntity>>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(entity: PendingSyncEntity)

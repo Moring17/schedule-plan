@@ -9,6 +9,11 @@ sealed class Screen(val route: String) {
     data object Diary : Screen("ai_diary")
     data object Memories : Screen("ai_memories")
     data object Settings : Screen("settings")
+    data object PlanSync : Screen("plan_sync")
+    data object HealthSync : Screen("health_sync")
+    data object ThemeSettings : Screen("theme_settings")
+    data object ModelSettings : Screen("model_settings")
+    data object Proactivity : Screen("proactivity")
     data object PlanList : Screen("plan_list")
     data object PlanDetail : Screen("plan_detail/{planId}") {
         fun createRoute(planId: Long) = "plan_detail/$planId"

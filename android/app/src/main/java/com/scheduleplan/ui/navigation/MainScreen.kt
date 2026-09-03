@@ -56,7 +56,11 @@ fun MainScreen(
     onOpenCalendar: () -> Unit,
     onOpenDiary: () -> Unit,
     onOpenMemories: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenPlanSync: () -> Unit,
+    onOpenHealthSync: () -> Unit,
+    onOpenTheme: () -> Unit,
+    onOpenModelSettings: () -> Unit,
+    onOpenProactivity: () -> Unit,
     onOpenHealthTrend: () -> Unit,
     onOpenTagManage: () -> Unit
 ) {
@@ -116,10 +120,10 @@ fun MainScreen(
         drawerItems = drawerItems,
         onDrawerDestination = { destination ->
             when (destination) {
-                DrawerDestination.PLAN_SYNC,
-                DrawerDestination.HEALTH_SYNC,
-                DrawerDestination.MODEL,
-                DrawerDestination.PROACTIVITY -> onOpenSettings()
+                DrawerDestination.PLAN_SYNC -> onOpenPlanSync()
+                DrawerDestination.HEALTH_SYNC -> onOpenHealthSync()
+                DrawerDestination.MODEL -> onOpenModelSettings()
+                DrawerDestination.PROACTIVITY -> onOpenProactivity()
                 DrawerDestination.PLAN_SEARCH -> onNavigateToSearch()
                 DrawerDestination.PLAN_CREATE -> onNavigateToCreate()
                 DrawerDestination.PLAN_TAGS -> onOpenTagManage()
@@ -131,8 +135,7 @@ fun MainScreen(
                 DrawerDestination.MEMORIES -> onOpenMemories()
             }
         },
-        // U1 先复用旧设置承载页；U2 再拆为独立主题页。
-        onOpenTheme = onOpenSettings,
+        onOpenTheme = onOpenTheme,
         showBottomBar = !imeVisible
     ) { padding ->
         Box(
@@ -164,7 +167,7 @@ fun MainScreen(
             ) { tab ->
                 when (tab) {
                     AppMainTab.HOME -> HomeScreen(
-                        onOpenSettings = onOpenSettings,
+                        onOpenSettings = onOpenHealthSync,
                         onOpenTrend = onOpenHealthTrend
                     )
                     AppMainTab.PARTNER -> ChatScreen()

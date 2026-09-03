@@ -51,6 +51,9 @@ temp/
 # --- 内部验证文件 ---
 .agents/
 
+# --- 本地 Agent 工具运行状态 ---
+.zcode/
+
 # --- 参考/资料目录，不纳入版本库 ---
 docs/dwell-on-something-main/
 docs/hardware/

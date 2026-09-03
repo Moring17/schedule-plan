@@ -87,6 +87,11 @@ data class PersonaData(
     @SerializedName("content") val content: String
 )
 
+data class AiProviderData(
+    @SerializedName("provider") val provider: String = "",
+    @SerializedName("model") val model: String = ""
+)
+
 data class HeartbeatStatus(
     @SerializedName("on") val on: Boolean = true,
     @SerializedName("push_on") val pushOn: Boolean = true,

@@ -2,6 +2,7 @@ package com.scheduleplan.data.remote
 
 import com.scheduleplan.data.remote.dto.AiHistoryItem
 import com.scheduleplan.data.remote.dto.AiNotificationItem
+import com.scheduleplan.data.remote.dto.AiProviderData
 import com.scheduleplan.data.remote.dto.ApiResponse
 import com.scheduleplan.data.remote.dto.CalData
 import com.scheduleplan.data.remote.dto.DiaryStoryItem
@@ -126,6 +127,11 @@ interface AiApiService {
 
     @PUT("ai/user-profile")
     suspend fun updateUserProfile(@Body body: Map<String, String>): Response<ApiResponse<Unit>>
+
+    // --- 模型连接 ---
+
+    @GET("ai/provider")
+    suspend fun getProvider(): Response<ApiResponse<AiProviderData>>
 
     // --- 心跳与通知 ---
 

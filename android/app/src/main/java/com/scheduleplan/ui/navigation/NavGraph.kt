@@ -11,8 +11,13 @@ import com.scheduleplan.ui.screens.plan.PlanEditScreen
 import com.scheduleplan.ui.screens.calendar.CalendarScreen
 import com.scheduleplan.ui.screens.diary.DiaryScreen
 import com.scheduleplan.ui.screens.health.HealthTrendScreen
+import com.scheduleplan.ui.screens.health.HealthSyncScreen
 import com.scheduleplan.ui.screens.memories.MemoriesScreen
+import com.scheduleplan.ui.screens.model.ModelSettingsScreen
+import com.scheduleplan.ui.screens.proactivity.ProactivityScreen
 import com.scheduleplan.ui.screens.settings.SettingsScreen
+import com.scheduleplan.ui.screens.sync.PlanSyncScreen
+import com.scheduleplan.ui.screens.theme.ThemeSettingsScreen
 import com.scheduleplan.ui.screens.whispers.WhispersScreen
 import com.scheduleplan.ui.screens.search.SearchScreen
 import com.scheduleplan.ui.screens.tag.TagManageScreen
@@ -46,8 +51,20 @@ fun NavGraph(navController: NavHostController) {
                 onOpenMemories = {
                     navController.navigate(Screen.Memories.route)
                 },
-                onOpenSettings = {
-                    navController.navigate(Screen.Settings.route)
+                onOpenPlanSync = {
+                    navController.navigate(Screen.PlanSync.route)
+                },
+                onOpenHealthSync = {
+                    navController.navigate(Screen.HealthSync.route)
+                },
+                onOpenTheme = {
+                    navController.navigate(Screen.ThemeSettings.route)
+                },
+                onOpenModelSettings = {
+                    navController.navigate(Screen.ModelSettings.route)
+                },
+                onOpenProactivity = {
+                    navController.navigate(Screen.Proactivity.route)
                 },
                 onOpenHealthTrend = {
                     navController.navigate(Screen.HealthTrend.route)
@@ -76,6 +93,26 @@ fun NavGraph(navController: NavHostController) {
 
         composable(Screen.Settings.route) {
             SettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.PlanSync.route) {
+            PlanSyncScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.HealthSync.route) {
+            HealthSyncScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.ThemeSettings.route) {
+            ThemeSettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.ModelSettings.route) {
+            ModelSettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Screen.Proactivity.route) {
+            ProactivityScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Screen.HealthTrend.route) {

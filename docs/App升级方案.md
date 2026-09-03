@@ -1,6 +1,6 @@
 # Schedule Plan App 升级方案
 
-> 状态：U1 壳层代码已完成，待构建与真机验收；U2 及以后尚未开始
+> 状态：U1 已于 2026-09-03 提交并推送（`27dad86`）；U2 已完成单元测试、构建、安装与真机验收；U3 及以后尚未开始
 >
 > 范围：在现有 Android App 上升级，不重写业务层，不复制 Fuyue AGPL 主仓库代码
 > 参考：[Fuyue 项目及其公开的信息架构](https://github.com/TangfanOVO/fuyue)

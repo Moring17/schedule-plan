@@ -6,6 +6,7 @@ import com.scheduleplan.data.local.dao.AiCacheDao
 import com.scheduleplan.data.local.entity.AiCacheEntity
 import com.scheduleplan.data.remote.AiApiService
 import com.scheduleplan.data.remote.dto.AiNotificationItem
+import com.scheduleplan.data.remote.dto.AiProviderData
 import com.scheduleplan.data.remote.dto.CalData
 import com.scheduleplan.data.remote.dto.DiaryStoryItem
 import com.scheduleplan.data.remote.dto.HeartbeatStatus
@@ -481,6 +482,8 @@ class AiFeaturesRepository @Inject constructor(
     } catch (e: Exception) {
         false
     }
+
+    suspend fun getProvider(): AiProviderData? = unwrap(api.getProvider())
 
     suspend fun getHeartbeatStatus(): HeartbeatStatus? =
         unwrap(api.getHeartbeat())

@@ -212,6 +212,57 @@ def test_remember_exact_dedup(client: TestClient) -> None:
     asyncio.run(_scenario())
 
 
+def test_memory_lifecycle_controls_recall(client: TestClient) -> None:
+    """待审或关闭「参与召回」的记忆可见但绝不进入上下文检索。"""
+    import asyncio
+
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+    from app.ai.memory import retrieve_memories
+    from app.config import get_settings
+
+    content = "生命周期回归测试：这条记忆不应被召回"
+    created = client.post(
+        "/api/v1/ai/memories",
+        json={
+            "content": content,
+            "layer": "L3",
+            "status": "pending",
+            "injection_enabled": True,
+            "source_message_ids": [1, 2],
+        },
+    )
+    assert created.status_code == 200
+    memory_id = created.json()["data"]["id"]
+    try:
+        row = next(
+            item for item in client.get("/api/v1/ai/memories", params={"limit": 200}).json()["data"]
+            if item["id"] == memory_id
+        )
+        assert row["layer"] == "L3"
+        assert row["status"] == "pending"
+        assert row["source_message_ids"] == [1, 2]
+
+        async def recalled_ids() -> list[int]:
+            engine = create_async_engine(get_settings().database_url)
+            factory = async_sessionmaker(engine, expire_on_commit=False)
+            try:
+                async with factory() as db:
+                    return [m.id for m in await retrieve_memories(db, query="生命周期回归测试", limit=20)]
+            finally:
+                await engine.dispose()
+
+        assert memory_id not in asyncio.run(recalled_ids())
+        changed = client.put(
+            f"/api/v1/ai/memories/{memory_id}",
+            json={"status": "approved", "injection_enabled": False},
+        )
+        assert changed.status_code == 200
+        assert memory_id not in asyncio.run(recalled_ids())
+    finally:
+        client.delete(f"/api/v1/ai/memories/{memory_id}")
+
+
 def test_remember_semantic_dedup() -> None:
     """语义查重（需 embedding 模型可用，否则跳过）。"""
     import asyncio

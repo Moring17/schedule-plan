@@ -111,6 +111,12 @@ interface AiApiService {
     @POST("ai/memories")
     suspend fun createMemory(@Body body: Map<String, @JvmSuppressWildcards Any>): Response<ApiResponse<MemoryCreatedDto>>
 
+    @PUT("ai/memories/{id}")
+    suspend fun updateMemory(
+        @Path("id") id: Long,
+        @Body body: Map<String, @JvmSuppressWildcards Any>
+    ): Response<ApiResponse<MemoryItemDto>>
+
     @DELETE("ai/memories/{id}")
     suspend fun deleteMemory(@Path("id") id: Long): Response<ApiResponse<Unit>>
 

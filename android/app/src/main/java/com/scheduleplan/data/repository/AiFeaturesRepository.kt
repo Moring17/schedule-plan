@@ -410,25 +410,85 @@ class AiFeaturesRepository @Inject constructor(
     ) { unwrap(api.getMemories()).orEmpty() }
 
     /** 新记忆先写进本地列表；离线时使用负 id 标识待补传的乐观条目。 */
-    suspend fun createMemory(content: String, importance: Int): List<MemoryItemDto> {
+    suspend fun createMemory(
+        content: String,
+        importance: Int,
+        layer: String = layerForImportance(importance)
+    ): List<MemoryItemDto> {
         val cached = getMemories(allowFetch = false)
+        val normalizedImportance = importanceForLayer(layer, importance)
         return try {
-            unwrap(api.createMemory(mapOf("content" to content, "importance" to importance)))
+            unwrap(api.createMemory(mapOf(
+                "content" to content,
+                "importance" to normalizedImportance,
+                "layer" to layer,
+                "status" to "approved",
+                "injection_enabled" to true,
+                "source_message_ids" to emptyList<Long>()
+            )))
             refreshMemories()
         } catch (e: Exception) {
             val rowId = offlineQueue.enqueue(
                 com.scheduleplan.data.ai.PendingKinds.MEMORY_CREATE,
-                gson.toJson(mapOf("content" to content, "importance" to importance.toString()))
+                gson.toJson(mapOf(
+                    "content" to content,
+                    "importance" to normalizedImportance,
+                    "layer" to layer,
+                    "status" to "approved",
+                    "injection_enabled" to true,
+                    "source_message_ids" to emptyList<Long>()
+                ))
             )
             val optimistic = cached + MemoryItemDto(
                 id = -rowId,
                 type = "memory",
                 content = content,
-                importance = importance
+                importance = normalizedImportance,
+                layer = layer
             )
             cacheList("memories", optimistic)
             optimistic
         }
+    }
+
+    /** 编辑先更新 Room 缓存；断网时把最终字段写入补传队列。 */
+    suspend fun updateMemory(memory: MemoryItemDto): List<MemoryItemDto> {
+        val updated = getMemories(allowFetch = false).map {
+            if (it.id == memory.id) memory else it
+        }
+        cacheList("memories", updated)
+        if (memory.id < 0) return updated
+        val payload = mapOf(
+            "id" to memory.id,
+            "content" to memory.content,
+            "importance" to memory.importance,
+            "layer" to if (memory.layer.isBlank()) layerForImportance(memory.importance) else memory.layer,
+            "status" to memory.status,
+            "injection_enabled" to memory.injectionEnabled,
+            "source_message_ids" to memory.sourceMessageIds
+        )
+        try {
+            unwrap(api.updateMemory(memory.id, payload))
+        } catch (e: Exception) {
+            offlineQueue.replace(
+                com.scheduleplan.data.ai.PendingKinds.MEMORY_UPDATE,
+                gson.toJson(payload)
+            )
+        }
+        return updated
+    }
+
+    private fun layerForImportance(importance: Int): String = when {
+        importance >= 5 -> "L3"
+        importance >= 3 -> "L2"
+        else -> "L1"
+    }
+
+    private fun importanceForLayer(layer: String, fallback: Int): Int = when (layer) {
+        "L1" -> 2
+        "L2" -> 4
+        "L3" -> 5
+        else -> fallback
     }
 
     /** 删除同样先更新缓存；待补传的新记忆直接撤销对应创建任务。 */

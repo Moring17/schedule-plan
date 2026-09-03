@@ -139,6 +139,13 @@ class MemoryItem(TimestampMixin, Base):
     type: Mapped[str] = mapped_column(String(30), default="event", nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     importance: Mapped[int] = mapped_column(Integer, default=3, nullable=False)  # 1-5
+    # L1/L2/L3 供用户理解层级；importance 继续服务既有检索排序，两者始终同步。
+    layer: Mapped[str] = mapped_column(String(2), default="L2", nullable=False)
+    # pending 不参与召回，approved 才可在 injection_enabled=True 时进入上下文。
+    status: Mapped[str] = mapped_column(String(16), default="approved", nullable=False)
+    injection_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # JSON 数组，关联来源 ai_messages.id；无来源时为 []，不伪造来源关系。
+    source_message_ids: Mapped[str] = mapped_column(String(2000), default="[]", nullable=False)
     is_unresolved: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     ref_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     tags: Mapped[str | None] = mapped_column(String(500), nullable=True)

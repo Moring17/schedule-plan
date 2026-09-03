@@ -1,5 +1,6 @@
 """结构化记忆库：相关性检索 + 写入（向量检索接口预留）。"""
 
+import json
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -68,6 +69,10 @@ async def remember(
     *,
     type_: str = "event",
     importance: int = 3,
+    layer: str | None = None,
+    status: str = "approved",
+    injection_enabled: bool = True,
+    source_message_ids: list[int] | None = None,
     tags: str | None = None,
     ref_date: date | None = None,
     source: str | None = None,
@@ -81,6 +86,7 @@ async def remember(
     """
     content = (content or "")[:4000]
     importance = max(1, min(5, importance))
+    layer = layer or ("L3" if importance >= 5 else "L2" if importance >= 3 else "L1")
 
     existing = (
         await db.execute(
@@ -118,6 +124,7 @@ async def remember(
 
     if existing is not None:
         existing.importance = max(existing.importance, importance)
+        existing.layer = layer if importance >= existing.importance else existing.layer
         existing.is_unresolved = existing.is_unresolved or is_unresolved
         if tags and not existing.tags:
             existing.tags = tags
@@ -132,6 +139,10 @@ async def remember(
         type=type_,
         content=content,
         importance=importance,
+        layer=layer,
+        status=status,
+        injection_enabled=injection_enabled,
+        source_message_ids=json.dumps(sorted(set(source_message_ids or []))),
         tags=tags,
         ref_date=ref_date,
         source=source,
@@ -157,7 +168,11 @@ async def retrieve_memories(
     检索入口在此抽象，后续替换为向量检索时业务代码零改动。
     """
     grams = _query_grams(query)
-    stmt = select(MemoryItem).where(MemoryItem.importance >= 3)
+    stmt = select(MemoryItem).where(
+        MemoryItem.importance >= 3,
+        MemoryItem.status == "approved",
+        MemoryItem.injection_enabled.is_(True),
+    )
     candidates = (
         (
             await db.execute(
@@ -190,7 +205,11 @@ async def retrieve_memories(
         vec_rows = (
             (
                 await db.execute(
-                    select(MemoryItem).where(MemoryItem.embedding.is_not(None))
+                    select(MemoryItem).where(
+                        MemoryItem.embedding.is_not(None),
+                        MemoryItem.status == "approved",
+                        MemoryItem.injection_enabled.is_(True),
+                    )
                 )
             )
             .scalars()

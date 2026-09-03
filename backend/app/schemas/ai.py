@@ -1,6 +1,7 @@
 """AI 伴侣接口 Schema。"""
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -30,7 +31,23 @@ class MemoryCreate(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
     type: str = "event"
     importance: int = Field(default=3, ge=1, le=5)
+    layer: Literal["L1", "L2", "L3"] | None = None
+    status: Literal["approved", "pending"] = "approved"
+    injection_enabled: bool = True
+    source_message_ids: list[int] = Field(default_factory=list, max_length=100)
     tags: str | None = None
+    ref_date: date | None = None
+
+
+class MemoryUpdate(BaseModel):
+    content: str | None = Field(default=None, min_length=1, max_length=4000)
+    type: str | None = Field(default=None, max_length=30)
+    importance: int | None = Field(default=None, ge=1, le=5)
+    layer: Literal["L1", "L2", "L3"] | None = None
+    status: Literal["approved", "pending"] | None = None
+    injection_enabled: bool | None = None
+    source_message_ids: list[int] | None = Field(default=None, max_length=100)
+    tags: str | None = Field(default=None, max_length=500)
     ref_date: date | None = None
 
 

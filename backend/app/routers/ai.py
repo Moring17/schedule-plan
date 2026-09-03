@@ -41,6 +41,7 @@ from app.schemas.ai import (
     HerDiaryCreate,
     HistoryImportRequest,
     MemoryCreate,
+    MemoryUpdate,
     MoodUpdate,
     PersonaUpdate,
     ProviderUpdate,
@@ -186,28 +187,58 @@ async def import_history(
     return success(data={"imported": imported, "received": len(payload.messages)}, message="历史补录完成")
 
 
+def _importance_for_layer(layer: str) -> int:
+    return {"L1": 2, "L2": 4, "L3": 5}.get(layer, 3)
+
+
+def _layer_for_importance(importance: int) -> str:
+    if importance >= 5:
+        return "L3"
+    if importance >= 3:
+        return "L2"
+    return "L1"
+
+
+def _memory_data(item: MemoryItem) -> dict:
+    return {
+        "id": item.id,
+        "type": item.type,
+        "content": item.content,
+        "importance": item.importance,
+        "layer": item.layer,
+        "status": item.status,
+        "injection_enabled": item.injection_enabled,
+        "source_message_ids": json.loads(item.source_message_ids or "[]"),
+        "is_unresolved": item.is_unresolved,
+        "ref_date": item.ref_date.isoformat() if item.ref_date else None,
+        "tags": item.tags,
+        "created_at": item.created_at.isoformat(),
+        "updated_at": item.updated_at.isoformat(),
+    }
+
+
 @router.get("/memories")
 async def list_memories(
     query: str | None = None,
+    layer: str | None = Query(default=None, pattern="^L[123]$"),
+    status: str | None = Query(default=None, pattern="^(approved|pending)$"),
+    injection_enabled: bool | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     stmt = select(MemoryItem).order_by(MemoryItem.importance.desc(), MemoryItem.id.desc())
     if query:
         stmt = stmt.where(MemoryItem.content.like(f"%{query}%"))
+    if layer:
+        stmt = stmt.where(MemoryItem.layer == layer)
+    if status:
+        stmt = stmt.where(MemoryItem.status == status)
+    if injection_enabled is not None:
+        stmt = stmt.where(MemoryItem.injection_enabled == injection_enabled)
     rows = (await db.execute(stmt.limit(limit))).scalars().all()
     return success(
         data=[
-            {
-                "id": m.id,
-                "type": m.type,
-                "content": m.content,
-                "importance": m.importance,
-                "is_unresolved": m.is_unresolved,
-                "ref_date": m.ref_date.isoformat() if m.ref_date else None,
-                "tags": m.tags,
-                "created_at": m.created_at.isoformat(),
-            }
+            _memory_data(m)
             for m in rows
         ],
         message="获取记忆列表成功",
@@ -223,12 +254,44 @@ async def create_memory(
         db,
         payload.content,
         type_=payload.type,
-        importance=payload.importance,
+        importance=_importance_for_layer(payload.layer) if payload.layer else payload.importance,
+        layer=payload.layer,
+        status=payload.status,
+        injection_enabled=payload.injection_enabled,
+        source_message_ids=payload.source_message_ids,
         tags=payload.tags,
         ref_date=payload.ref_date,
         source="user",
     )
     return success(data={"id": item.id}, message="记忆已保存" if created else "这条记忆已存在")
+
+
+@router.put("/memories/{memory_id}")
+async def update_memory(
+    memory_id: int,
+    payload: MemoryUpdate,
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    item = await db.get(MemoryItem, memory_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="记忆不存在")
+    values = payload.model_dump(exclude_unset=True)
+    layer = values.pop("layer", None)
+    importance = values.pop("importance", None)
+    source_ids = values.pop("source_message_ids", None)
+    for name, value in values.items():
+        setattr(item, name, value)
+    if layer is not None:
+        item.layer = layer
+        item.importance = _importance_for_layer(layer)
+    elif importance is not None:
+        item.importance = importance
+        item.layer = _layer_for_importance(importance)
+    if source_ids is not None:
+        item.source_message_ids = json.dumps(sorted(set(source_ids)))
+    await db.commit()
+    await db.refresh(item)
+    return success(data=_memory_data(item), message="记忆已更新")
 
 
 @router.delete("/memories/{memory_id}")

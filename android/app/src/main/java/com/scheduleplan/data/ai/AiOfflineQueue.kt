@@ -16,6 +16,7 @@ object PendingKinds {
     const val QUOTE = "quote"
     const val USER_PROFILE = "user_profile"
     const val MEMORY_CREATE = "memory_create"
+    const val MEMORY_UPDATE = "memory_update"
     const val MEMORY_DELETE = "memory_delete"
     const val PERSONA = "persona"
 }
@@ -55,6 +56,7 @@ class AiOfflineQueue @Inject constructor(
             PendingKinds.QUOTE,
             PendingKinds.USER_PROFILE,
             PendingKinds.MEMORY_CREATE,
+            PendingKinds.MEMORY_UPDATE,
             PendingKinds.MEMORY_DELETE,
             PendingKinds.PERSONA
         )) {
@@ -76,32 +78,59 @@ class AiOfflineQueue @Inject constructor(
     }
 
     private suspend fun postOne(kind: String, payloadJson: String): Boolean {
-        val map: Map<String, String> = gson.fromJson(payloadJson, Map::class.java)
-            as? Map<String, String> ?: return false
+        val map = gson.fromJson(payloadJson, Map::class.java)
+            as? Map<String, Any?> ?: return false
+        fun text(key: String): String = map[key]?.toString().orEmpty()
+        fun long(key: String): Long? = when (val value = map[key]) {
+            is Number -> value.toLong()
+            else -> value?.toString()?.toLongOrNull()
+        }
+        fun bool(key: String, default: Boolean): Boolean = when (val value = map[key]) {
+            is Boolean -> value
+            else -> value?.toString()?.toBooleanStrictOrNull() ?: default
+        }
+        fun sourceIds(): List<Long> = (map["source_message_ids"] as? List<*>)
+            .orEmpty()
+            .mapNotNull { (it as? Number)?.toLong() }
         val r = when (kind) {
-            PendingKinds.WHISPER -> api.postWhisper(mapOf("who" to "her", "text" to (map["text"] ?: "")))
-            PendingKinds.WHISPER_DELETE -> api.deleteWhisper(map["id"]?.toLongOrNull() ?: return false)
-            PendingKinds.HERS -> api.postHerDiary(mapOf("text" to (map["text"] ?: "")))
-            PendingKinds.QUOTE -> api.postQuote(mapOf("quote" to (map["quote"] ?: ""), "note" to ""))
+            PendingKinds.WHISPER -> api.postWhisper(mapOf("who" to "her", "text" to text("text")))
+            PendingKinds.WHISPER_DELETE -> api.deleteWhisper(long("id") ?: return false)
+            PendingKinds.HERS -> api.postHerDiary(mapOf("text" to text("text")))
+            PendingKinds.QUOTE -> api.postQuote(mapOf("quote" to text("quote"), "note" to ""))
             PendingKinds.USER_PROFILE -> api.updateUserProfile(
                 mapOf(
-                    "nickname" to (map["nickname"] ?: ""),
-                    "relationship" to (map["relationship"] ?: ""),
-                    "preferences" to (map["preferences"] ?: ""),
-                    "habits" to (map["habits"] ?: ""),
-                    "notes" to (map["notes"] ?: "")
+                    "nickname" to text("nickname"),
+                    "relationship" to text("relationship"),
+                    "preferences" to text("preferences"),
+                    "habits" to text("habits"),
+                    "notes" to text("notes")
                 )
             )
             PendingKinds.MEMORY_CREATE -> api.createMemory(
                 mapOf(
-                    "content" to (map["content"] ?: ""),
-                    "importance" to (map["importance"]?.toIntOrNull() ?: 3)
+                    "content" to text("content"),
+                    "importance" to (long("importance")?.toInt() ?: 3),
+                    "layer" to text("layer"),
+                    "status" to text("status").ifBlank { "approved" },
+                    "injection_enabled" to bool("injection_enabled", true),
+                    "source_message_ids" to sourceIds()
+                )
+            )
+            PendingKinds.MEMORY_UPDATE -> api.updateMemory(
+                long("id") ?: return false,
+                mapOf(
+                    "content" to text("content"),
+                    "importance" to (long("importance")?.toInt() ?: 3),
+                    "layer" to text("layer"),
+                    "status" to text("status").ifBlank { "approved" },
+                    "injection_enabled" to bool("injection_enabled", true),
+                    "source_message_ids" to sourceIds()
                 )
             )
             PendingKinds.MEMORY_DELETE -> {
-                api.deleteMemory(map["id"]?.toLongOrNull() ?: return false)
+                api.deleteMemory(long("id") ?: return false)
             }
-            PendingKinds.PERSONA -> api.updatePersona(mapOf("content" to (map["content"] ?: "")))
+            PendingKinds.PERSONA -> api.updatePersona(mapOf("content" to text("content")))
             else -> return false
         }
         if (!r.isSuccessful) throw IOException("HTTP ${r.code()}")

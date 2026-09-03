@@ -73,10 +73,15 @@ data class MemoryItemDto(
     @SerializedName("type") val type: String,
     @SerializedName("content") val content: String,
     @SerializedName("importance") val importance: Int = 3,
+    @SerializedName("layer") val layer: String = "",
+    @SerializedName("status") val status: String = "approved",
+    @SerializedName("injection_enabled") val injectionEnabled: Boolean = true,
+    @SerializedName("source_message_ids") val sourceMessageIds: List<Long> = emptyList(),
     @SerializedName("is_unresolved") val isUnresolved: Boolean = false,
     @SerializedName("ref_date") val refDate: String? = null,
     @SerializedName("tags") val tags: String? = null,
-    @SerializedName("created_at") val createdAt: String? = null
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("updated_at") val updatedAt: String? = null
 )
 
 data class MemoryCreatedDto(

@@ -57,6 +57,14 @@ data class GbSleepSession(
     val awakeMin: Int
 )
 
+/** 当日活动采样点；各指标独立可空，避免一项无效时丢掉同一时刻的其它测量。 */
+data class GbActivitySample(
+    val timestampMs: Long,
+    val heartRate: Int? = null,
+    val spo2: Int? = null,
+    val stress: Int? = null
+)
+
 /** 从 Gadgetbridge 导出库解析出的一次健康快照。 */
 data class GbHealthSnapshot(
     val steps: Int = 0,
@@ -174,7 +182,11 @@ class GadgetbridgeImporter @Inject constructor(
             // 历史聚合与快照共用同一次拷库；聚合失败不影响快照落盘
             val history = runCatching { parseDailyHistory(cacheFile) }.getOrNull().orEmpty()
             preferences.saveSnapshot(snapshot)
-            if (history.isNotEmpty()) dailyDao.upsertAll(history)
+            if (history.isNotEmpty()) {
+                // 睡眠按醒来日归档；只清理最近窗口，避免同一晚在两天重复。
+                dailyDao.clearSleepFieldsFrom(LocalDate.now(ZoneId.systemDefault()).minusDays(HISTORY_DAYS.toLong()).toEpochDay())
+                dailyDao.upsertAll(history)
+            }
             snapshot
         } finally {
             cacheFile.delete()
@@ -227,7 +239,8 @@ class GadgetbridgeImporter @Inject constructor(
         }
     }
 
-    /** 解析最近 N 天的每日健康聚合：汇总表为主、明细表兜底步数/心率、睡眠取当日最长段挂起始日。 */
+    /** 解析最近 N 天的每日健康聚合：汇总表为主、明细表兜底步数/心率；
+     *  夜间睡眠按醒来日归档，保证今天的趋势不提前出现今夜尚未结束的睡眠。 */
     internal fun parseDailyHistory(
         file: java.io.File,
         days: Int = HISTORY_DAYS
@@ -308,7 +321,8 @@ class GadgetbridgeImporter @Inject constructor(
                 }
             }
 
-            // 睡眠表：按起始日挂靠取当日最长段（不用 IS_AWAKE 过滤，见排障 4.36）
+            // 睡眠表：按醒来日挂靠取最长夜间段（不用 IS_AWAKE 过滤，见排障 4.36）。
+            // Watch 6 的 TIMESTAMP 语义在不同导出版本并不稳定，以 WAKEUP_TIME 作为归属日。
             runCatching {
                 db.query(
                     "XIAOMI_SLEEP_TIME_SAMPLE",
@@ -324,8 +338,9 @@ class GadgetbridgeImporter @Inject constructor(
                 while (c.moveToNext()) {
                     val totalMin = c.getInt(2)
                     if (totalMin <= 0) continue
-                    val day = Instant.ofEpochMilli(normalizeMs(c.getLong(0))).atZone(zone).toLocalDate()
-                    if (day.isAfter(today)) continue
+                    val day = Instant.ofEpochMilli(normalizeMs(c.getLong(1))).atZone(zone).toLocalDate()
+                    // 趋势的当天保留为空：睡眠只展示截至昨天已经完整结束的一晚。
+                    if (!day.isBefore(today)) continue
                     val session = GbSleepSession(
                         startTs = normalizeMs(c.getLong(0)),
                         endTs = normalizeMs(c.getLong(1)),
@@ -376,12 +391,72 @@ class GadgetbridgeImporter @Inject constructor(
         }
     }
 
+    /**
+     * 读取今天的活动明细，用于日内曲线。
+     *
+     * 明细表的 TIMESTAMP 是秒，返回前统一复用 [normalizeMs] 转为毫秒；查询始终基于
+     * GB 导出库的缓存副本并以只读方式打开，约 1440 行只在内存中保留，不写入 Room。
+     */
+    internal fun parseTodayActivitySamples(file: java.io.File): List<GbActivitySample> {
+        val db = SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+        try {
+            val zone = ZoneId.systemDefault()
+            val today = LocalDate.now(zone)
+            val startMs = today.atStartOfDay(zone).toInstant().toEpochMilli()
+            val endMs = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            return runCatching {
+                db.query(
+                    "XIAOMI_ACTIVITY_SAMPLE",
+                    arrayOf("TIMESTAMP", "HEART_RATE", "SPO2", "STRESS"),
+                    "TIMESTAMP >= ? AND TIMESTAMP < ?",
+                    arrayOf((startMs / 1000).toString(), (endMs / 1000).toString()),
+                    null, null, "TIMESTAMP ASC"
+                )
+            }.getOrNull()?.use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        val ts = normalizeMs(c.getLong(0))
+                        val hr = intOrNull(c, 1)?.takeIf { it > 0 }
+                        val spo2 = intOrNull(c, 2)?.takeIf { it in 50..100 }
+                        val stress = intOrNull(c, 3)?.takeIf { it in 0..100 }
+                        if (hr != null || spo2 != null || stress != null) {
+                            add(GbActivitySample(ts, hr, spo2, stress))
+                        }
+                    }
+                }
+            } ?: emptyList()
+        } finally {
+            db.close()
+        }
+    }
+
+    /** 从已配置目录拷库并读取当日明细；不改变快照或历史聚合。 */
+    suspend fun loadTodayActivitySamples(): List<GbActivitySample> = withContext(Dispatchers.IO) {
+        val uri = preferences.state.first().exportTreeUri
+        if (uri.isBlank()) return@withContext emptyList()
+        val treeUri = Uri.parse(uri)
+        val dbDocId = findDatabaseDocument(treeUri) ?: return@withContext emptyList()
+        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, dbDocId)
+        val cacheFile = java.io.File(context.cacheDir, "gb_activity_read.sqlite")
+        try {
+            context.contentResolver.openInputStream(docUri)?.use { input ->
+                cacheFile.outputStream().use { output -> input.copyTo(output) }
+            } ?: return@withContext emptyList()
+            parseTodayActivitySamples(cacheFile)
+        } finally {
+            cacheFile.delete()
+            java.io.File(cacheFile.path + "-wal").delete()
+            java.io.File(cacheFile.path + "-shm").delete()
+        }
+    }
+
     /** 小米系：汇总表 + 明细表 + 睡眠表。 */
     private fun parseXiaomi(db: SQLiteDatabase): GbHealthSnapshot {
         val zone = ZoneId.systemDefault()
         val todayStartMs = LocalDate.now().atStartOfDay(zone).toInstant().toEpochMilli()
 
-        // 汇总表取最近两条（今天优先，今天还没出数则用昨天的），时间戳兼容秒/毫秒
+        // 汇总表今天优先：不能以步数作为整行有效性的唯一条件。Watch 6 当天同步早期
+        // 常出现 STEPS=NULL、但 HR_AVG/STRESS_AVG 已有值；若整行跳过会把健康页卡在昨天。
         var steps = 0
         var calories: Int? = null
         var hrResting: Int? = null
@@ -390,6 +465,21 @@ class GadgetbridgeImporter @Inject constructor(
         var spo2: Int? = null
         var stress: Int? = null
         var dataDay = LocalDate.now().toEpochDay()
+        data class SummaryRow(
+            val day: LocalDate,
+            val steps: Int?,
+            val calories: Int?,
+            val hrResting: Int?,
+            val hrMax: Int?,
+            val hrAvg: Int?,
+            val spo2: Int?,
+            val stress: Int?
+        ) {
+            val hasUsableValue: Boolean
+                get() = listOfNotNull(steps, calories, hrResting, hrMax, hrAvg, spo2, stress).isNotEmpty()
+        }
+        var todaySummary: SummaryRow? = null
+        var previousSummary: SummaryRow? = null
         runCatching {
             db.query(
                 "XIAOMI_DAILY_SUMMARY_SAMPLE",
@@ -402,32 +492,36 @@ class GadgetbridgeImporter @Inject constructor(
             while (c.moveToNext()) {
                 val ts = normalizeMs(c.getLong(0))
                 val day = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
-                val daySteps = c.getInt(1)
-                val daySpo2 = intOrNull(c, 6)?.takeIf { it in 50..100 }
-                val dayStress = intOrNull(c, 7)?.takeIf { it in 0..100 }
-                if (day == LocalDate.now() && daySteps > 0) {
-                    steps = daySteps
-                    calories = intOrNull(c, 2)
-                    hrResting = intOrNull(c, 3)
-                    hrMax = intOrNull(c, 4)
-                    hrAvg = intOrNull(c, 5)
-                    spo2 = daySpo2
-                    stress = dayStress
-                    dataDay = day.toEpochDay()
+                val row = SummaryRow(
+                    day = day,
+                    steps = intOrNull(c, 1)?.takeIf { it > 0 },
+                    calories = intOrNull(c, 2),
+                    hrResting = intOrNull(c, 3),
+                    hrMax = intOrNull(c, 4)?.takeIf { it > 0 },
+                    hrAvg = intOrNull(c, 5)?.takeIf { it > 0 },
+                    spo2 = intOrNull(c, 6)?.takeIf { it in 50..100 },
+                    stress = intOrNull(c, 7)?.takeIf { it in 0..100 }
+                )
+                if (day == LocalDate.now() && row.hasUsableValue) {
+                    todaySummary = row
                     break
                 }
-                if (daySteps > 0 && steps == 0) {
-                    // 今天还没同步到汇总时，退而取最近一天
-                    steps = daySteps
-                    calories = intOrNull(c, 2)
-                    hrResting = intOrNull(c, 3)
-                    hrMax = intOrNull(c, 4)
-                    hrAvg = intOrNull(c, 5)
-                    spo2 = daySpo2
-                    stress = dayStress
-                    dataDay = day.toEpochDay()
+                if (previousSummary == null && row.hasUsableValue) {
+                    previousSummary = row
                 }
             }
+        }
+        // 当天行只要任一指标可用就整体优先；没有当天记录才完整回退最近一天。
+        val summary = todaySummary ?: previousSummary
+        if (summary != null) {
+            steps = summary.steps ?: 0
+            calories = summary.calories
+            hrResting = summary.hrResting
+            hrMax = summary.hrMax
+            hrAvg = summary.hrAvg
+            spo2 = summary.spo2
+            stress = summary.stress
+            dataDay = summary.day.toEpochDay()
         }
 
         // 明细表兜底补步数/心率，并在汇总表没给出血氧/压力时用最新瞬时值补
@@ -479,17 +573,17 @@ class GadgetbridgeImporter @Inject constructor(
             hrMax = hrMax,
             spo2 = spo2,
             stress = stress,
-            lastNightSleep = readLastSleep(db, zone),
+            lastNightSleep = readLastSleep(db),
             dataDay = dataDay,
             updatedAt = System.currentTimeMillis()
         )
     }
 
-    /** 最近一段夜间睡眠：取窗口内时长最长的一段。
+    /** 最近一段夜间睡眠：仅在最近 24 小时窗口内取时长最长的一段。
      *  不能按 IS_AWAKE 过滤——红米 Watch 6 上夜间主睡眠段重同步后也会带 IS_AWAKE=1
      *  （曾据此误判为小睡导致睡眠数据消失，见排障 4.36）；时长 ≤0 的退化段跳过。 */
-    private fun readLastSleep(db: SQLiteDatabase, zone: ZoneId): GbSleepSession? {
-        val since = System.currentTimeMillis() - 40 * 60 * 60 * 1000L
+    private fun readLastSleep(db: SQLiteDatabase): GbSleepSession? {
+        val since = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
         return runCatching {
             db.query(
                 "XIAOMI_SLEEP_TIME_SAMPLE",

@@ -16,6 +16,9 @@ interface GbHealthDailyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<GbHealthDailyEntity>)
 
+    /** 仅重建最近窗口内的睡眠字段，避免跨日归档规则变更留下重复柱。 */
+    @Query("UPDATE gb_health_daily SET sleep_total_min = NULL, sleep_deep_min = NULL, sleep_light_min = NULL, sleep_rem_min = NULL, sleep_start_ts = NULL, sleep_end_ts = NULL WHERE epoch_day >= :fromEpochDay")
+    suspend fun clearSleepFieldsFrom(fromEpochDay: Long)
     @Query("SELECT COUNT(*) FROM gb_health_daily")
     suspend fun count(): Int
 }

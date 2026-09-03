@@ -45,8 +45,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.scheduleplan.data.local.entity.GbHealthDailyEntity
+import com.scheduleplan.data.health.GbActivitySample
 import com.scheduleplan.ui.components.GlassCard
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /** 健康趋势页：GB 每日聚合的近 8 天自绘图表（无图表库依赖）。 */
 @Composable
@@ -57,6 +61,7 @@ fun HealthTrendScreen(
     val days by viewModel.days.collectAsState()
     val configured by viewModel.configured.collectAsState()
     val refreshing by viewModel.refreshing.collectAsState()
+    val todaySamples by viewModel.todaySamples.collectAsState()
 
     Column(
         modifier = Modifier
@@ -92,7 +97,7 @@ fun HealthTrendScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
             }
-            days.isEmpty() -> GlassCard {
+            days.isEmpty() && todaySamples.isEmpty() -> GlassCard {
                 Column {
                     Text(
                         text = "暂无历史数据",
@@ -107,7 +112,7 @@ fun HealthTrendScreen(
                     )
                 }
             }
-            else -> TrendContent(days = days)
+            else -> TrendContent(days = days, todaySamples = todaySamples)
         }
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -123,18 +128,19 @@ fun HealthTrendScreen(
 private enum class TrendMetric(val label: String) {
     STEPS("步数"),
     SLEEP("睡眠"),
-    RESTING_HR("静息心率")
+    RESTING_HR("静息心率"),
+    TODAY("今日曲线")
 }
 
 @Composable
-private fun TrendContent(days: List<GbHealthDailyEntity>) {
+private fun TrendContent(days: List<GbHealthDailyEntity>, todaySamples: List<GbActivitySample>) {
     val sorted = days.sortedBy { it.epochDay }
     val today = LocalDate.now().toEpochDay()
     val labels = sorted.map {
         if (it.epochDay == today) "今" else LocalDate.ofEpochDay(it.epochDay).dayOfMonth.toString()
     }
 
-    var metric by remember { mutableStateOf(TrendMetric.STEPS) }
+    var metric by remember { mutableStateOf(TrendMetric.TODAY) }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TrendMetric.entries.forEach { m ->
@@ -173,8 +179,58 @@ private fun TrendContent(days: List<GbHealthDailyEntity>) {
                     lineColor = MaterialTheme.colorScheme.error
                 )
             }
+            TrendMetric.TODAY -> TodayCurveContent(todaySamples)
         }
     }
+}
+
+private enum class TodayMetric(val label: String, val unit: String) {
+    HEART_RATE("心率", "bpm"),
+    SPO2("血氧", "%"),
+    STRESS("压力", "")
+}
+
+@Composable
+private fun TodayCurveContent(samples: List<GbActivitySample>) {
+    var metric by remember { mutableStateOf(TodayMetric.HEART_RATE) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TodayMetric.entries.forEach { m ->
+            FilterChip(
+                selected = metric == m,
+                onClick = { metric = m },
+                label = { Text(m.label) }
+            )
+        }
+    }
+    Spacer(modifier = Modifier.height(10.dp))
+    val points = samples.mapNotNull { sample ->
+        val value = when (metric) {
+            TodayMetric.HEART_RATE -> sample.heartRate
+            TodayMetric.SPO2 -> sample.spo2
+            TodayMetric.STRESS -> sample.stress
+        }
+        value?.let { sample.timestampMs to it.toFloat() }
+    }
+    val latest = points.lastOrNull()
+    Text(
+        text = if (latest == null) {
+            "今天暂无${metric.label}采样"
+        } else {
+            "今日 ${points.size} 个采样点 · 最近 ${formatTime(latest.first)} ${latest.second.toInt()}${metric.unit}"
+        },
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    Spacer(modifier = Modifier.height(10.dp))
+    TodayLineChart(
+        points = points,
+        metric = metric,
+        lineColor = when (metric) {
+            TodayMetric.HEART_RATE -> MaterialTheme.colorScheme.error
+            TodayMetric.SPO2 -> MaterialTheme.colorScheme.primary
+            TodayMetric.STRESS -> MaterialTheme.colorScheme.secondary
+        }
+    )
 }
 
 /** 图表上方的最新一天摘要。 */
@@ -322,6 +378,105 @@ private fun TrendLineChart(
         }
     }
 }
+
+/** 当日折线：横轴固定为本地 0–24 时，采样点按真实时间定位。 */
+@Composable
+private fun TodayLineChart(
+    points: List<Pair<Long, Float>>,
+    metric: TodayMetric,
+    lineColor: Color
+) {
+    val textMeasurer = rememberTextMeasurer()
+    val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val zone = ZoneId.systemDefault()
+    val dayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(220.dp)
+    ) {
+        val labelStrip = 30f
+        val chartTop = 8f
+        val chartBottom = size.height - labelStrip
+        val chartHeight = chartBottom - chartTop
+        fun xOf(timestampMs: Long) =
+            ((timestampMs - dayStart).toFloat() / (24f * 60f * 60f * 1000f)).coerceIn(0f, 1f) * size.width
+
+        listOf(0, 6, 12, 18, 24).forEach { hour ->
+            val x = size.width * hour / 24f
+            drawLine(
+                color = labelColor.copy(alpha = 0.14f),
+                start = Offset(x, chartTop),
+                end = Offset(x, chartBottom),
+                strokeWidth = 1.dp.toPx()
+            )
+            drawLabel(
+                textMeasurer, "${hour}时",
+                TextStyle(fontSize = 10.sp, color = labelColor),
+                x, chartBottom + 8f
+            )
+        }
+        drawLine(
+            color = labelColor.copy(alpha = 0.25f),
+            start = Offset(0f, chartBottom),
+            end = Offset(size.width, chartBottom),
+            strokeWidth = 1.dp.toPx()
+        )
+        if (points.isEmpty()) {
+            drawLabel(
+                textMeasurer, "暂无数据",
+                TextStyle(fontSize = 12.sp, color = labelColor),
+                size.width / 2f, chartTop + chartHeight / 2f
+            )
+            return@Canvas
+        }
+        val values = points.map { it.second }
+        val rawMin = values.min()
+        val rawMax = values.max()
+        val minV: Float
+        val maxV: Float
+        when (metric) {
+            TodayMetric.HEART_RATE -> {
+                minV = minOf(rawMin, 50f) - 5f
+                maxV = maxOf(rawMax, minV + 10f) + 5f
+            }
+            TodayMetric.SPO2 -> {
+                minV = minOf(rawMin, 90f) - 1f
+                maxV = maxOf(rawMax, minV + 3f) + 1f
+            }
+            TodayMetric.STRESS -> {
+                minV = 0f
+                maxV = maxOf(rawMax, 20f).coerceAtMost(100f)
+            }
+        }
+        fun yOf(value: Float) = chartBottom - ((value - minV) / (maxV - minV)) * (chartHeight - 20f) - 10f
+        val offsets = points.map { Offset(xOf(it.first), yOf(it.second)) }
+        offsets.zipWithNext().forEach { (from, to) ->
+            drawLine(
+                color = lineColor.copy(alpha = 0.7f),
+                start = from,
+                end = to,
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round
+            )
+        }
+        offsets.forEach { point -> drawCircle(color = lineColor, radius = 2.5.dp.toPx(), center = point) }
+        drawLabel(
+            textMeasurer, "${rawMax.toInt()}",
+            TextStyle(fontSize = 10.sp, color = labelColor),
+            size.width - 14.dp.toPx(), chartTop
+        )
+        drawLabel(
+            textMeasurer, "${rawMin.toInt()}",
+            TextStyle(fontSize = 10.sp, color = labelColor),
+            size.width - 14.dp.toPx(), chartBottom - 18.dp.toPx()
+        )
+    }
+}
+
+private fun formatTime(timestampMs: Long): String =
+    Instant.ofEpochMilli(timestampMs).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("HH:mm"))
 
 /** 在画布 (centerX, topY) 处水平居中绘制一段文字。 */
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLabel(

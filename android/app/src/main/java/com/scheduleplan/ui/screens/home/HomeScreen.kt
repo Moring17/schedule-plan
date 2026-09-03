@@ -112,7 +112,7 @@ fun HomeScreen(
                 unit = "小时",
                 subtitle = sleepSubtitle(snapshot?.lastNightSleep),
                 accent = MaterialTheme.colorScheme.tertiary,
-                hint = cardHint(uiState, hasValue = snapshot?.lastNightSleep != null)
+                hint = sleepCardHint(uiState, snapshot?.lastNightSleep)
             ) {
                 SleepPhaseBar(snapshot?.lastNightSleep)
             }
@@ -329,6 +329,15 @@ private fun cardHint(uiState: HomeUiState, hasValue: Boolean): String? = when {
     else -> null
 }
 
+/** 睡眠显示按醒来日前一晚归属：9 月 3 日醒来即显示为“9月2日晚睡眠”。 */
+private fun sleepCardHint(uiState: HomeUiState, sleep: GbSleepSession?): String? = when {
+    !uiState.gbConfigured -> "未接入手环数据"
+    uiState.gbSyncing -> "同步中"
+    uiState.gbSnapshot == null -> "等待首次同步"
+    sleep == null -> if (!uiState.isDataFresh) "等待昨晚睡眠数据" else "昨晚暂无睡眠数据"
+    else -> Instant.ofEpochMilli(sleep.endTs).atZone(ZoneId.systemDefault()).toLocalDate().minusDays(1)
+        .let { "${it.monthValue}月${it.dayOfMonth}日晚睡眠" }
+}
 private fun heartRateSubtitle(snapshot: GbHealthSnapshot?): String {
     // 主值已是平均心率，副标题只列静息/最高，避免与均值重复
     if (snapshot == null) return "静息 -- · 最高 --"
@@ -408,11 +417,16 @@ private val sleepPhaseColors = listOf(
     Color(0xFFB8BFC6)
 )
 
-/** 按各阶段时长比例分段；无数据时退化为原三段占位样式。 */
+/**
+ * 睡眠阶段条：轨道是本地真实 0–24 时；夜间跨日时在两端续接。
+ * GB 当前只给出各阶段总时长、没有阶段逐段的真实起止，故阶段内部按总时长顺排，
+ * 但整个睡眠窗口严格使用 [GbSleepSession.startTs]/[GbSleepSession.endTs] 定位。
+ */
 @Composable
 private fun SleepPhaseBar(sleep: GbSleepSession?) {
     val phases = sleep?.let { listOf(it.deepMin, it.lightMin, it.remMin, it.awakeMin) } ?: emptyList()
-    if (phases.sum() <= 0) {
+    val durationMs = sleep?.let { (it.endTs - it.startTs).takeIf { value -> value > 0L } }
+    if (phases.sum() <= 0 || durationMs == null) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -429,19 +443,58 @@ private fun SleepPhaseBar(sleep: GbSleepSession?) {
         }
         return
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(12.dp)
-            .clip(RoundedCornerShape(4.dp))
-    ) {
+    val zone = ZoneId.systemDefault()
+    val dayStart = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+    val trackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.12f)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(12.dp)
+        ) {
+        val barHeight = 12.dp.toPx()
+        val dayMs = 24 * 60 * 60 * 1000L
+        drawRoundRect(
+            color = trackColor,
+            topLeft = Offset.Zero,
+            size = androidx.compose.ui.geometry.Size(size.width, barHeight),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx())
+        )
+        fun drawWindow(fromMs: Long, toMs: Long, color: Color) {
+            var cursor = fromMs
+            while (cursor < toMs) {
+                val offset = Math.floorMod(cursor - dayStart, dayMs)
+                val chunk = minOf(toMs - cursor, dayMs - offset)
+                val left = offset.toFloat() / dayMs * size.width
+                val width = chunk.toFloat() / dayMs * size.width
+                drawRect(
+                    color = color.copy(alpha = 0.65f),
+                    topLeft = Offset(left, 0f),
+                    size = androidx.compose.ui.geometry.Size(width, barHeight)
+                )
+                cursor += chunk
+            }
+        }
+        var cursor = sleep.startTs
         phases.forEachIndexed { index, minutes ->
-            if (minutes > 0) {
-                Box(
-                    modifier = Modifier
-                        .weight(minutes.toFloat())
-                        .fillMaxHeight()
-                        .background(sleepPhaseColors[index].copy(alpha = 0.55f))
+            if (minutes <= 0) return@forEachIndexed
+            // 阶段比例缩放到实际 start–end 窗口，处理总时长字段与时间差偶有不等的情况。
+            val phaseDuration = (durationMs * minutes / phases.sum()).coerceAtLeast(1L)
+            val end = minOf(cursor + phaseDuration, sleep.endTs)
+            drawWindow(cursor, end, sleepPhaseColors[index])
+            cursor = end
+        }
+        if (cursor < sleep.endTs) drawWindow(cursor, sleep.endTs, sleepPhaseColors.last())
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            listOf("0时", "12时", "24时").forEach { label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                 )
             }
         }

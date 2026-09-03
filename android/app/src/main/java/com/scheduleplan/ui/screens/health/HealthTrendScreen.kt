@@ -164,7 +164,6 @@ private fun TrendContent(days: List<GbHealthDailyEntity>, todaySamples: List<GbA
                 ) { if (it >= 10000f) "${"%.1f".format(it / 1000f)}w".replace(".0w", "w") else "${it.toInt()}" }
             }
             TrendMetric.SLEEP -> {
-                TrendSummary(sorted) { "${formatHours(it.sleepTotalMin)} 小时" }
                 TrendBarChart(
                     values = sorted.map { it.sleepTotalMin?.takeIf { s -> s > 0 }?.div(60f) },
                     labels = labels,

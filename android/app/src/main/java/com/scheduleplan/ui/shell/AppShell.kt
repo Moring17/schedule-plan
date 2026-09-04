@@ -38,7 +38,11 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -89,9 +93,19 @@ fun AppShell(
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    var drawerInteractionInProgress by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = drawerState.isOpen) {
-        scope.launch { drawerState.close() }
+    BackHandler(enabled = drawerState.isOpen || drawerInteractionInProgress) {
+        if (!drawerInteractionInProgress) {
+            drawerInteractionInProgress = true
+            scope.launch {
+                try {
+                    drawerState.close()
+                } finally {
+                    drawerInteractionInProgress = false
+                }
+            }
+        }
     }
 
     LaunchedEffect(selectedTab) {
@@ -112,10 +126,17 @@ fun AppShell(
                     title = drawerTitle,
                     description = drawerDescription,
                     items = drawerItems,
+                    enabled = !drawerInteractionInProgress,
                     onItemClick = { item ->
+                        if (drawerInteractionInProgress) return@FeatureDrawer
+                        drawerInteractionInProgress = true
                         scope.launch {
-                            drawerState.close()
-                            onDrawerDestination(item.destination)
+                            try {
+                                drawerState.close()
+                                onDrawerDestination(item.destination)
+                            } finally {
+                                drawerInteractionInProgress = false
+                            }
                         }
                     }
                 )
@@ -127,7 +148,19 @@ fun AppShell(
             topBar = {
                 AppTopBar(
                     title = selectedTab.topBarTitle(),
-                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                    drawerEnabled = !drawerInteractionInProgress && drawerState.isClosed,
+                    onOpenDrawer = {
+                        if (!drawerInteractionInProgress && drawerState.isClosed) {
+                            drawerInteractionInProgress = true
+                            scope.launch {
+                                try {
+                                    drawerState.open()
+                                } finally {
+                                    drawerInteractionInProgress = false
+                                }
+                            }
+                        }
+                    },
                     onOpenTheme = onOpenTheme
                 )
             },
@@ -148,6 +181,7 @@ fun AppShell(
 @Composable
 private fun AppTopBar(
     title: String,
+    drawerEnabled: Boolean,
     onOpenDrawer: () -> Unit,
     onOpenTheme: () -> Unit
 ) {
@@ -160,7 +194,7 @@ private fun AppTopBar(
             )
         },
         navigationIcon = {
-            IconButton(onClick = onOpenDrawer) {
+            IconButton(onClick = onOpenDrawer, enabled = drawerEnabled) {
                 Icon(Icons.Filled.Menu, contentDescription = "打开功能抽屉")
             }
         },
@@ -183,6 +217,7 @@ private fun FeatureDrawer(
     title: String,
     description: String,
     items: List<AppDrawerItem>,
+    enabled: Boolean,
     onItemClick: (AppDrawerItem) -> Unit
 ) {
     Column(
@@ -230,7 +265,7 @@ private fun FeatureDrawer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
-                    .clickable { onItemClick(item) },
+                    .clickable(enabled = enabled) { onItemClick(item) },
                 tonalElevation = 0.dp
             )
         }

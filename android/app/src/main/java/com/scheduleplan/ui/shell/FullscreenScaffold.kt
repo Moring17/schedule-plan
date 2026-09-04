@@ -1,7 +1,6 @@
 package com.scheduleplan.ui.shell
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -18,12 +17,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.scheduleplan.data.prefs.ThemeStyle
-import com.scheduleplan.ui.theme.LocalThemeStyle
 
 /**
  * 主壳层之外的统一全屏页面容器。当前保持原 Companion 二级页布局，
@@ -32,31 +27,14 @@ import com.scheduleplan.ui.theme.LocalThemeStyle
 @Composable
 fun FullscreenScaffold(
     title: String,
+    subtitle: String? = null,
     onBack: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val darkTheme = isSystemInDarkTheme()
-    val themeStyle = LocalThemeStyle.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = if (darkTheme) {
-                        listOf(Color.Transparent, Color.Transparent)
-                    } else if (themeStyle == ThemeStyle.LIQUID) {
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
-                        )
-                    } else {
-                        listOf(
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                            Color.Transparent
-                        )
-                    }
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
     ) {
         Row(
@@ -68,11 +46,20 @@ fun FullscreenScaffold(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold
-            )
+            Column {
+                Text(
+                    text = title,
+                    style = if (subtitle == null) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                subtitle?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
         Column(
             modifier = Modifier

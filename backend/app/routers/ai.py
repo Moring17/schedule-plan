@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.chat import run_chat
@@ -202,6 +202,7 @@ def _layer_for_importance(importance: int) -> str:
 def _memory_data(item: MemoryItem) -> dict:
     return {
         "id": item.id,
+        "title": item.title or item.content[:120],
         "type": item.type,
         "content": item.content,
         "importance": item.importance,
@@ -228,7 +229,7 @@ async def list_memories(
 ) -> dict:
     stmt = select(MemoryItem).order_by(MemoryItem.importance.desc(), MemoryItem.id.desc())
     if query:
-        stmt = stmt.where(MemoryItem.content.like(f"%{query}%"))
+        stmt = stmt.where(or_(MemoryItem.title.like(f"%{query}%"), MemoryItem.content.like(f"%{query}%")))
     if layer:
         stmt = stmt.where(MemoryItem.layer == layer)
     if status:
@@ -253,6 +254,7 @@ async def create_memory(
     item, created = await remember(
         db,
         payload.content,
+        title=payload.title,
         type_=payload.type,
         importance=_importance_for_layer(payload.layer) if payload.layer else payload.importance,
         layer=payload.layer,

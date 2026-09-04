@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.scheduleplan.data.remote.dto.MemoryItemDto
 import com.scheduleplan.data.remote.dto.UserProfileData
+import com.scheduleplan.ui.screens.memories.titleOrExcerpt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -21,6 +22,7 @@ class AiCacheParseTest {
         assertEquals(1, list.size)
         assertEquals(5L, list[0].id)
         assertEquals("称呼,性别", list[0].tags)
+        assertEquals("用户性别是 he 不要用 she", list[0].titleOrExcerpt())
     }
 
     @Test

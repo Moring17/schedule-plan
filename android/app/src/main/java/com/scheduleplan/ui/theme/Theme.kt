@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -17,6 +18,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.scheduleplan.data.prefs.ThemeSettings
 import com.scheduleplan.data.prefs.ThemeStyle
@@ -66,52 +69,8 @@ private val DarkColorScheme = darkColorScheme(
     outline = OutlineDark
 )
 
-private val LiquidLightColorScheme = lightColorScheme(
-    primary = LiquidPrimaryLight,
-    onPrimary = LiquidOnPrimaryLight,
-    primaryContainer = LiquidPrimaryContainerLight,
-    onPrimaryContainer = LiquidOnPrimaryContainerLight,
-    secondary = LiquidSecondaryLight,
-    onSecondary = LiquidOnSecondaryLight,
-    secondaryContainer = LiquidSecondaryContainerLight,
-    onSecondaryContainer = LiquidOnSecondaryContainerLight,
-    tertiary = LiquidTertiaryLight,
-    onTertiary = LiquidOnTertiaryLight,
-    background = LiquidBackgroundLight,
-    onBackground = LiquidOnBackgroundLight,
-    surface = LiquidSurfaceLight,
-    onSurface = LiquidOnSurfaceLight,
-    surfaceVariant = LiquidSurfaceVariantLight,
-    onSurfaceVariant = LiquidOnSurfaceVariantLight,
-    error = LiquidErrorLight,
-    onError = LiquidOnErrorLight,
-    outline = LiquidOutlineLight
-)
-
-private val LiquidDarkColorScheme = darkColorScheme(
-    primary = LiquidPrimaryDark,
-    onPrimary = LiquidOnPrimaryDark,
-    primaryContainer = LiquidPrimaryContainerDark,
-    onPrimaryContainer = LiquidOnPrimaryContainerDark,
-    secondary = LiquidSecondaryDark,
-    onSecondary = LiquidOnSecondaryDark,
-    secondaryContainer = LiquidSecondaryContainerDark,
-    onSecondaryContainer = LiquidOnSecondaryContainerDark,
-    tertiary = LiquidTertiaryDark,
-    onTertiary = LiquidOnTertiaryDark,
-    background = LiquidBackgroundDark,
-    onBackground = LiquidOnBackgroundDark,
-    surface = LiquidSurfaceDark,
-    onSurface = LiquidOnSurfaceDark,
-    surfaceVariant = LiquidSurfaceVariantDark,
-    onSurfaceVariant = LiquidOnSurfaceVariantDark,
-    error = LiquidErrorDark,
-    onError = LiquidOnErrorDark,
-    outline = LiquidOutlineDark
-)
-
-/** 当前主题风格：供浮层组件按风格微调（玻璃描边/渐变等）。 */
-val LocalThemeStyle = staticCompositionLocalOf { ThemeStyle.MORANDI }
+/** 当前壳排布：供通用表面按纸页、客户端简洁、黑白版微调。 */
+val LocalThemeStyle = staticCompositionLocalOf { ThemeStyle.PAPER }
 
 @Composable
 fun SchedulePlanTheme(
@@ -123,12 +82,13 @@ fun SchedulePlanTheme(
         com.scheduleplan.data.prefs.ThemeMode.LIGHT -> false
         com.scheduleplan.data.prefs.ThemeMode.DARK -> true
     }
-    val liquid = settings.style == ThemeStyle.LIQUID
-    val colorScheme: ColorScheme = colorSchemeFor(settings.palette, darkTheme) ?: when {
-        liquid && darkTheme -> LiquidDarkColorScheme
-        liquid -> LiquidLightColorScheme
-        darkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val colorScheme: ColorScheme = when {
+        settings.style == ThemeStyle.OFFICIAL -> officialColorScheme(darkTheme)
+        else -> colorSchemeFor(settings.palette, darkTheme) ?: if (darkTheme) {
+            DarkColorScheme
+        } else {
+            LightColorScheme
+        }
     }
 
     // 用户导入的字体：路径变化时重新加载一次；解析失败静默回退默认字体
@@ -138,6 +98,7 @@ fun SchedulePlanTheme(
     val typography = remember(fontFamily) {
         if (fontFamily == null) Typography else Typography.withFontFamily(fontFamily)
     }
+    val shapes = remember(settings.style) { shapesFor(settings.style) }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -152,9 +113,35 @@ fun SchedulePlanTheme(
         MaterialTheme(
             colorScheme = colorScheme,
             typography = typography,
+            shapes = shapes,
             content = content
         )
     }
+}
+
+/** 三种壳排布映射到全局 Material 形状，标准 Card/TextField/Button 都会同步变化。 */
+private fun shapesFor(style: ThemeStyle): Shapes = when (style) {
+    ThemeStyle.PAPER -> Shapes(
+        extraSmall = RoundedCornerShape(8.dp),
+        small = RoundedCornerShape(14.dp),
+        medium = RoundedCornerShape(topStart = 20.dp, topEnd = 14.dp, bottomEnd = 20.dp, bottomStart = 14.dp),
+        large = RoundedCornerShape(topStart = 28.dp, topEnd = 20.dp, bottomEnd = 28.dp, bottomStart = 16.dp),
+        extraLarge = RoundedCornerShape(topStart = 34.dp, topEnd = 26.dp, bottomEnd = 34.dp, bottomStart = 18.dp)
+    )
+    ThemeStyle.CLIENT -> Shapes(
+        extraSmall = RoundedCornerShape(5.dp),
+        small = RoundedCornerShape(8.dp),
+        medium = RoundedCornerShape(12.dp),
+        large = RoundedCornerShape(16.dp),
+        extraLarge = RoundedCornerShape(18.dp)
+    )
+    ThemeStyle.OFFICIAL -> Shapes(
+        extraSmall = RoundedCornerShape(2.dp),
+        small = RoundedCornerShape(3.dp),
+        medium = RoundedCornerShape(5.dp),
+        large = RoundedCornerShape(5.dp),
+        extraLarge = RoundedCornerShape(5.dp)
+    )
 }
 
 /** 从本地字体文件加载 FontFamily（支持 .ttf/.otf）；不可用时返回 null。 */

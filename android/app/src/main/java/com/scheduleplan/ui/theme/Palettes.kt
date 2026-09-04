@@ -7,177 +7,145 @@ import androidx.compose.ui.graphics.Color
 import com.scheduleplan.data.prefs.ThemePalette
 
 /**
- * 非默认配色方案的色板定义（参考橘瓣个性化定制的思路，色值自行手调）。
- * DEFAULT（原色）沿用 Color.kt 里的硬编码方案，保持既有观感不变。
+ * Fuyue `@fuyue/ui/appearance` 的六套 MIT 主题 token 的 Compose 映射。
+ * 原始三色（纸面、重点色、柔色）及 Showcase 文字/边线 token 保持一致，
+ * 再映射到 Material 3 色位；DEFAULT 继续使用 Schedule Plan 最初配色。
  */
-
-/** 一套配色的关键色位；onPrimary 固定白/深，onBackground == onSurface，与原色方案同一套路。 */
-private data class PaletteColors(
-    val primary: Long,
-    val primaryContainer: Long,
-    val onPrimaryContainer: Long,
-    val secondary: Long,
-    val secondaryContainer: Long,
-    val onSecondaryContainer: Long,
-    val tertiary: Long,
-    val background: Long,
-    val onBackground: Long,
-    val surfaceVariant: Long,
-    val onSurfaceVariant: Long,
-    val outline: Long
+private data class AppearancePalette(
+    val paper: Long,
+    val raised: Long,
+    val muted: Long,
+    val ink: Long,
+    val inkSoft: Long,
+    val line: Long,
+    val accent: Long,
+    val accentDeep: Long,
+    val accentSoft: Long
 )
 
-private fun lightScheme(c: PaletteColors): ColorScheme = lightColorScheme(
-    primary = Color(c.primary),
+private val palettes = mapOf(
+    ThemePalette.REDLEAF to AppearancePalette(
+        paper = 0xFFF2EDE3, raised = 0xFFFFFDFA, muted = 0xFFEAE3D8,
+        ink = 0xFF2D2825, inkSoft = 0xFF726A64, line = 0xFFDDD2C7,
+        accent = 0xFF7A3437, accentDeep = 0xFF552326, accentSoft = 0xFFD8C6B3
+    ),
+    ThemePalette.BLUE to AppearancePalette(
+        paper = 0xFFF5F8FC, raised = 0xFFFCFDFE, muted = 0xFFEAF0F6,
+        ink = 0xFF243447, inkSoft = 0xFF61748A, line = 0xFFD3DCE6,
+        accent = 0xFF4D73A3, accentDeep = 0xFF345273, accentSoft = 0xFFDCE8F4
+    ),
+    ThemePalette.SAKURA to AppearancePalette(
+        paper = 0xFFFAF5F4, raised = 0xFFFFFDFC, muted = 0xFFF1E8E8,
+        ink = 0xFF3C3032, inkSoft = 0xFF756569, line = 0xFFE1D5D7,
+        accent = 0xFF8D5B66, accentDeep = 0xFF65404A, accentSoft = 0xFFEADADD
+    ),
+    ThemePalette.WISTERIA to AppearancePalette(
+        paper = 0xFFF7F5F7, raised = 0xFFFFFDFD, muted = 0xFFEEEBF0,
+        ink = 0xFF352F39, inkSoft = 0xFF6F6875, line = 0xFFDDD8E0,
+        accent = 0xFF6E6179, accentDeep = 0xFF4D4356, accentSoft = 0xFFE4DFE7
+    ),
+    ThemePalette.TIDE to AppearancePalette(
+        paper = 0xFFF3F7F5, raised = 0xFFFCFEFD, muted = 0xFFE7EFEC,
+        ink = 0xFF293936, inkSoft = 0xFF5E716C, line = 0xFFD4E0DC,
+        accent = 0xFF466F68, accentDeep = 0xFF31504B, accentSoft = 0xFFD9E7E2
+    ),
+    ThemePalette.AMBER to AppearancePalette(
+        paper = 0xFFFAF6EE, raised = 0xFFFFFDF9, muted = 0xFFF1ECE2,
+        ink = 0xFF3D3428, inkSoft = 0xFF736653, line = 0xFFE2D9CA,
+        accent = 0xFF866239, accentDeep = 0xFF5E4528, accentSoft = 0xFFEADFC9
+    )
+)
+
+private fun lightScheme(c: AppearancePalette): ColorScheme = lightColorScheme(
+    primary = Color(c.accent),
     onPrimary = Color.White,
-    primaryContainer = Color(c.primaryContainer),
-    onPrimaryContainer = Color(c.onPrimaryContainer),
-    secondary = Color(c.secondary),
+    primaryContainer = Color(c.accentSoft),
+    onPrimaryContainer = Color(c.ink),
+    secondary = Color(c.accent),
     onSecondary = Color.White,
-    secondaryContainer = Color(c.secondaryContainer),
-    onSecondaryContainer = Color(c.onSecondaryContainer),
-    tertiary = Color(c.tertiary),
+    secondaryContainer = Color(c.muted),
+    onSecondaryContainer = Color(c.ink),
+    tertiary = Color(c.accentDeep),
     onTertiary = Color.White,
-    background = Color(c.background),
-    onBackground = Color(c.onBackground),
-    surface = Color(c.background),
-    onSurface = Color(c.onBackground),
-    surfaceVariant = Color(c.surfaceVariant),
-    onSurfaceVariant = Color(c.onSurfaceVariant),
+    background = Color(c.paper),
+    onBackground = Color(c.ink),
+    surface = Color(c.raised),
+    onSurface = Color(c.ink),
+    surfaceVariant = Color(c.muted),
+    onSurfaceVariant = Color(c.inkSoft),
     error = ErrorLight,
     onError = OnErrorLight,
-    outline = Color(c.outline)
+    outline = Color(c.line)
 )
 
-private fun darkScheme(c: PaletteColors): ColorScheme = darkColorScheme(
-    primary = Color(c.primary),
-    onPrimary = Color(c.onPrimaryContainer),
-    primaryContainer = Color(c.primaryContainer),
-    onPrimaryContainer = Color(c.primaryContainer),
-    secondary = Color(c.secondary),
-    onSecondary = Color(c.onSecondaryContainer),
-    secondaryContainer = Color(c.secondaryContainer),
-    onSecondaryContainer = Color(c.onSecondaryContainer),
-    tertiary = Color(c.tertiary),
-    onTertiary = Color(c.onSecondaryContainer),
-    background = Color(c.background),
-    onBackground = Color(c.onBackground),
-    surface = Color(c.background),
-    onSurface = Color(c.onBackground),
-    surfaceVariant = Color(c.surfaceVariant),
-    onSurfaceVariant = Color(c.onSurfaceVariant),
+private fun darkScheme(c: AppearancePalette): ColorScheme = darkColorScheme(
+    primary = Color(c.accent),
+    onPrimary = Color.White,
+    primaryContainer = Color(c.accentDeep),
+    onPrimaryContainer = Color(0xFFF5F1E8),
+    secondary = Color(c.accent),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFF302F2B),
+    onSecondaryContainer = Color(0xFFF5F1E8),
+    tertiary = Color(c.accentSoft),
+    onTertiary = Color(0xFF26231F),
+    background = Color(0xFF171715),
+    onBackground = Color(0xFFF5F1E8),
+    surface = Color(0xFF23221F),
+    onSurface = Color(0xFFF5F1E8),
+    surfaceVariant = Color(0xFF2B2A27),
+    onSurfaceVariant = Color(0xFFB9B3AA),
     error = ErrorDark,
     onError = OnErrorDark,
-    outline = Color(c.outline)
+    outline = Color(0xFF4A4640)
 )
 
-// 樱粉
-private val SakuraLight = PaletteColors(
-    primary = 0xFF9C4D68, primaryContainer = 0xFFFFD9E1, onPrimaryContainer = 0xFF3E001D,
-    secondary = 0xFF74565F, secondaryContainer = 0xFFFDE7EC, onSecondaryContainer = 0xFF2B1519,
-    tertiary = 0xFF7A5296,
-    background = 0xFFFFF7F8, onBackground = 0xFF201A1C,
-    surfaceVariant = 0xFFF2DDE1, onSurfaceVariant = 0xFF514347, outline = 0xFF837377
-)
-private val SakuraDark = PaletteColors(
-    primary = 0xFFFFB1C1, primaryContainer = 0xFF5E1133, onPrimaryContainer = 0xFFFFD9E1,
-    secondary = 0xFFE2BDC4, secondaryContainer = 0xFF5A3F47, onSecondaryContainer = 0xFFFFD9E1,
-    tertiary = 0xFFE9B9FF,
-    background = 0xFF191114, onBackground = 0xFFEFDFE1,
-    surfaceVariant = 0xFF514347, onSurfaceVariant = 0xFFD5C2C6, outline = 0xFF9E8C90
-)
-
-// 蜜橘
-private val HoneyLight = PaletteColors(
-    primary = 0xFF9A4B18, primaryContainer = 0xFFFFDBCA, onPrimaryContainer = 0xFF351000,
-    secondary = 0xFF75594D, secondaryContainer = 0xFFFFDBCF, onSecondaryContainer = 0xFF2B160C,
-    tertiary = 0xFF68603A,
-    background = 0xFFFFF8F5, onBackground = 0xFF221A15,
-    surfaceVariant = 0xFFF4DED4, onSurfaceVariant = 0xFF52443C, outline = 0xFF85736A
-)
-private val HoneyDark = PaletteColors(
-    primary = 0xFFFFB68C, primaryContainer = 0xFF6F3417, onPrimaryContainer = 0xFFFFDBCA,
-    secondary = 0xFFE5BFAD, secondaryContainer = 0xFF5C4134, onSecondaryContainer = 0xFFFFDBCF,
-    tertiary = 0xFFD3C58F,
-    background = 0xFF1A120D, onBackground = 0xFFF1DFD4,
-    surfaceVariant = 0xFF52443C, onSurfaceVariant = 0xFFD7C3B8, outline = 0xFFA08D83
-)
-
-// 薄荷
-private val MintLight = PaletteColors(
-    primary = 0xFF3E6A5D, primaryContainer = 0xFFBFECD9, onPrimaryContainer = 0xFF002019,
-    secondary = 0xFF4C635A, secondaryContainer = 0xFFCFE9DC, onSecondaryContainer = 0xFF092018,
-    tertiary = 0xFF426479,
-    background = 0xFFF5FBF6, onBackground = 0xFF171D1A,
-    surfaceVariant = 0xFFDBE5DE, onSurfaceVariant = 0xFF404944, outline = 0xFF707973
-)
-private val MintDark = PaletteColors(
-    primary = 0xFFA3D0BE, primaryContainer = 0xFF225043, onPrimaryContainer = 0xFFBFECD9,
-    secondary = 0xFFB3CCBF, secondaryContainer = 0xFF354B42, onSecondaryContainer = 0xFFCFE9DC,
-    tertiary = 0xFFAAC9E1,
-    background = 0xFF0E1512, onBackground = 0xFFDDE4DE,
-    surfaceVariant = 0xFF404944, onSurfaceVariant = 0xFFBFC9C2, outline = 0xFF8A938C
-)
-
-// 暮紫
-private val LavenderLight = PaletteColors(
-    primary = 0xFF6750A4, primaryContainer = 0xFFEADDFF, onPrimaryContainer = 0xFF21005D,
-    secondary = 0xFF625B71, secondaryContainer = 0xFFE8DEF8, onSecondaryContainer = 0xFF1D192B,
-    tertiary = 0xFF7D5260,
-    background = 0xFFFDF7FF, onBackground = 0xFF1C1B1E,
-    surfaceVariant = 0xFFE7E0EB, onSurfaceVariant = 0xFF49454E, outline = 0xFF79747E
-)
-private val LavenderDark = PaletteColors(
-    primary = 0xFFD0BCFF, primaryContainer = 0xFF4F378B, onPrimaryContainer = 0xFFEADDFF,
-    secondary = 0xFFCCC2DC, secondaryContainer = 0xFF4A4458, onSecondaryContainer = 0xFFE8DEF8,
-    tertiary = 0xFFEFB8C8,
-    background = 0xFF141218, onBackground = 0xFFE6E0E9,
-    surfaceVariant = 0xFF49454E, onSurfaceVariant = 0xFFCAC4D0, outline = 0xFF948F99
-)
-
-// 深海
-private val OceanLight = PaletteColors(
-    primary = 0xFF35618D, primaryContainer = 0xFFCFE5FF, onPrimaryContainer = 0xFF001D34,
-    secondary = 0xFF535F6E, secondaryContainer = 0xFFD7E3F0, onSecondaryContainer = 0xFF101C28,
-    tertiary = 0xFF6B5677,
-    background = 0xFFF6F9FC, onBackground = 0xFF191C1F,
-    surfaceVariant = 0xFFDFE2EA, onSurfaceVariant = 0xFF43474E, outline = 0xFF73777F
-)
-private val OceanDark = PaletteColors(
-    primary = 0xFFA0C9FF, primaryContainer = 0xFF1B4871, onPrimaryContainer = 0xFFCFE5FF,
-    secondary = 0xFFBBC7D4, secondaryContainer = 0xFF3B4857, onSecondaryContainer = 0xFFD7E3F0,
-    tertiary = 0xFFD7BEE4,
-    background = 0xFF101418, onBackground = 0xFFE1E2E6,
-    surfaceVariant = 0xFF43474E, onSurfaceVariant = 0xFFC3C6CD, outline = 0xFF8D9198
-)
-
-private val lightPalettes: Map<ThemePalette, PaletteColors> = mapOf(
-    ThemePalette.SAKURA to SakuraLight,
-    ThemePalette.HONEY to HoneyLight,
-    ThemePalette.MINT to MintLight,
-    ThemePalette.LAVENDER to LavenderLight,
-    ThemePalette.OCEAN to OceanLight
-)
-
-private val darkPalettes: Map<ThemePalette, PaletteColors> = mapOf(
-    ThemePalette.SAKURA to SakuraDark,
-    ThemePalette.HONEY to HoneyDark,
-    ThemePalette.MINT to MintDark,
-    ThemePalette.LAVENDER to LavenderDark,
-    ThemePalette.OCEAN to OceanDark
-)
-
-/** 取某配色方案的 ColorScheme；DEFAULT 返回 null（由调用方使用内置原色方案）。 */
 fun colorSchemeFor(palette: ThemePalette, darkTheme: Boolean): ColorScheme? {
     if (palette == ThemePalette.DEFAULT) return null
-    val colors = if (darkTheme) darkPalettes.getValue(palette) else lightPalettes.getValue(palette)
+    val colors = palettes.getValue(palette)
     return if (darkTheme) darkScheme(colors) else lightScheme(colors)
 }
 
-/** 设置页配色小圆点用的代表色。 */
-fun palettePreviewColor(palette: ThemePalette, darkTheme: Boolean): Color =
+/** Fuyue 黑白壳：重点色退为黑白，但不修改用户保存的主题色选择。 */
+fun officialColorScheme(darkTheme: Boolean): ColorScheme = if (darkTheme) {
+    darkColorScheme(
+        primary = Color(0xFFE7E9E7), onPrimary = Color(0xFF1C1D1C),
+        primaryContainer = Color(0xFF292B29), onPrimaryContainer = Color(0xFFF4F4F2),
+        secondary = Color(0xFFC7CAC7), onSecondary = Color(0xFF1C1D1C),
+        secondaryContainer = Color(0xFF292B29), onSecondaryContainer = Color(0xFFF4F4F2),
+        background = Color(0xFF151615), onBackground = Color(0xFFF4F4F2),
+        surface = Color(0xFF161716), onSurface = Color(0xFFF4F4F2),
+        surfaceVariant = Color(0xFF292B29), onSurfaceVariant = Color(0xFFBFC2BF),
+        outline = Color(0xFF464946), error = ErrorDark, onError = OnErrorDark
+    )
+} else {
+    lightColorScheme(
+        primary = Color(0xFF333633), onPrimary = Color.White,
+        primaryContainer = Color(0xFFECEEEC), onPrimaryContainer = Color(0xFF202220),
+        secondary = Color(0xFF555955), onSecondary = Color.White,
+        secondaryContainer = Color(0xFFF1F2F1), onSecondaryContainer = Color(0xFF202220),
+        background = Color.White, onBackground = Color(0xFF202220),
+        surface = Color.White, onSurface = Color(0xFF202220),
+        surfaceVariant = Color(0xFFF3F4F3), onSurfaceVariant = Color(0xFF686C68),
+        outline = Color(0xFFD6D9D6), error = ErrorLight, onError = OnErrorLight
+    )
+}
+
+fun palettePreviewColors(palette: ThemePalette, darkTheme: Boolean): List<Color> {
     if (palette == ThemePalette.DEFAULT) {
-        Color(0xFF7A8B9A)
-    } else {
-        Color((if (darkTheme) darkPalettes else lightPalettes).getValue(palette).primary)
+        return if (darkTheme) {
+            listOf(BackgroundDark, PrimaryDark, PrimaryContainerDark)
+        } else {
+            listOf(BackgroundLight, PrimaryLight, PrimaryContainerLight)
+        }
     }
+    val colors = palettes.getValue(palette)
+    return if (darkTheme) {
+        listOf(Color(0xFF171715), Color(colors.accent), Color(colors.accentDeep))
+    } else {
+        listOf(Color(colors.paper), Color(colors.accent), Color(colors.accentSoft))
+    }
+}
+
+fun palettePreviewColor(palette: ThemePalette, darkTheme: Boolean): Color =
+    palettePreviewColors(palette, darkTheme)[1]

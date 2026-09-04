@@ -1,10 +1,17 @@
 package com.scheduleplan.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navArgument
 import com.scheduleplan.ui.screens.plan.PlanDetailScreen
 import com.scheduleplan.ui.screens.plan.PlanEditScreen
@@ -24,6 +31,9 @@ import com.scheduleplan.ui.screens.tag.TagManageScreen
 
 @Composable
 fun NavGraph(navController: NavHostController) {
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    var hasInitializedNavigation by remember { mutableStateOf(false) }
+
     NavHost(
         navController = navController,
         startDestination = Screen.Main.route
@@ -34,92 +44,92 @@ fun NavGraph(navController: NavHostController) {
                     navController.navigate(Screen.PlanDetail.createRoute(planId))
                 },
                 onNavigateToCreate = {
-                    navController.navigate(Screen.PlanEdit.createRoute(0L))
+                    navController.navigateOnce(Screen.PlanEdit.createRoute(0L))
                 },
                 onNavigateToSearch = {
-                    navController.navigate(Screen.Search.route)
+                    navController.navigateOnce(Screen.Search.route)
                 },
                 onOpenWhispers = {
-                    navController.navigate(Screen.Whispers.route)
+                    navController.navigateOnce(Screen.Whispers.route)
                 },
                 onOpenCalendar = {
-                    navController.navigate(Screen.Calendar.route)
+                    navController.navigateOnce(Screen.Calendar.route)
                 },
                 onOpenDiary = {
-                    navController.navigate(Screen.Diary.route)
+                    navController.navigateOnce(Screen.Diary.route)
                 },
                 onOpenPeople = {
-                    navController.navigate(Screen.People.route)
+                    navController.navigateOnce(Screen.People.route)
                 },
                 onOpenMemories = {
-                    navController.navigate(Screen.Memories.route)
+                    navController.navigateOnce(Screen.Memories.route)
                 },
                 onOpenPlanSync = {
-                    navController.navigate(Screen.PlanSync.route)
+                    navController.navigateOnce(Screen.PlanSync.route)
                 },
                 onOpenHealthSync = {
-                    navController.navigate(Screen.HealthSync.route)
+                    navController.navigateOnce(Screen.HealthSync.route)
                 },
                 onOpenTheme = {
-                    navController.navigate(Screen.ThemeSettings.route)
+                    navController.navigateOnce(Screen.ThemeSettings.route)
                 },
                 onOpenModelSettings = {
-                    navController.navigate(Screen.ModelSettings.route)
+                    navController.navigateOnce(Screen.ModelSettings.route)
                 },
                 onOpenProactivity = {
-                    navController.navigate(Screen.Proactivity.route)
+                    navController.navigateOnce(Screen.Proactivity.route)
                 },
                 onOpenHealthTrend = {
-                    navController.navigate(Screen.HealthTrend.route)
+                    navController.navigateOnce(Screen.HealthTrend.route)
                 },
                 onOpenTagManage = {
-                    navController.navigate(Screen.TagManage.route)
+                    navController.navigateOnce(Screen.TagManage.route)
                 }
             )
         }
 
         composable(Screen.Whispers.route) {
-            WhispersScreen(onBack = { navController.popBackStack() })
+            WhispersScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.Calendar.route) {
-            CalendarScreen(onBack = { navController.popBackStack() })
+            CalendarScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.Diary.route) {
-            DiaryScreen(onBack = { navController.popBackStack() })
+            DiaryScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.People.route) {
-            PeopleScreen(onBack = { navController.popBackStack() })
+            PeopleScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.Memories.route) {
-            MemoriesScreen(onBack = { navController.popBackStack() })
+            MemoriesScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.PlanSync.route) {
-            PlanSyncScreen(onBack = { navController.popBackStack() })
+            PlanSyncScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.HealthSync.route) {
-            HealthSyncScreen(onBack = { navController.popBackStack() })
+            HealthSyncScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.ThemeSettings.route) {
-            ThemeSettingsScreen(onBack = { navController.popBackStack() })
+            ThemeSettingsScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.ModelSettings.route) {
-            ModelSettingsScreen(onBack = { navController.popBackStack() })
+            ModelSettingsScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.Proactivity.route) {
-            ProactivityScreen(onBack = { navController.popBackStack() })
+            ProactivityScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.HealthTrend.route) {
-            HealthTrendScreen(onBack = { navController.popBackStack() })
+            HealthTrendScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(
@@ -128,7 +138,7 @@ fun NavGraph(navController: NavHostController) {
         ) { backStackEntry ->
             val planId = backStackEntry.arguments?.getLong("planId")
             PlanDetailScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = navController::popBackStackSafely,
                 onNavigateToEdit = { id ->
                     navController.navigate(Screen.PlanEdit.createRoute(id))
                 }
@@ -140,7 +150,7 @@ fun NavGraph(navController: NavHostController) {
             arguments = listOf(navArgument("planId") { type = NavType.LongType })
         ) {
             PlanEditScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = navController::popBackStackSafely,
                 onManageTags = {
                     navController.navigate(Screen.TagManage.route)
                 }
@@ -149,17 +159,47 @@ fun NavGraph(navController: NavHostController) {
 
         composable(Screen.TagManage.route) {
             TagManageScreen(
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = navController::popBackStackSafely
             )
         }
 
         composable(Screen.Search.route) {
             SearchScreen(
-                onNavigateBack = { navController.popBackStack() },
+                onNavigateBack = navController::popBackStackSafely,
                 onPlanClick = { planId ->
                     navController.navigate(Screen.PlanDetail.createRoute(planId))
                 }
             )
         }
+    }
+
+    // 覆盖 NavHost 的通用返回处理：任何返回都至少保留主页面，避免快速切页时退空导航栈。
+    BackHandler(
+        enabled = currentBackStackEntry?.destination?.route != null &&
+            currentBackStackEntry?.destination?.route != Screen.Main.route
+    ) {
+        navController.popBackStackSafely()
+    }
+
+    // 兼容已经发生过的异常空栈；Activity 无需重启即可回到主页面。
+    LaunchedEffect(currentBackStackEntry) {
+        if (currentBackStackEntry != null) {
+            hasInitializedNavigation = true
+        } else if (hasInitializedNavigation) {
+            navController.navigate(Screen.Main.route) {
+                launchSingleTop = true
+            }
+        }
+    }
+}
+
+private fun NavHostController.navigateOnce(route: String) {
+    if (currentDestination?.route == route) return
+    navigate(route) { launchSingleTop = true }
+}
+
+private fun NavHostController.popBackStackSafely() {
+    if (previousBackStackEntry != null) {
+        popBackStack()
     }
 }

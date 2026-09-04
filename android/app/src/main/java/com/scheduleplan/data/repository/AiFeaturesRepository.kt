@@ -411,19 +411,23 @@ class AiFeaturesRepository @Inject constructor(
 
     /** 新记忆先写进本地列表；离线时使用负 id 标识待补传的乐观条目。 */
     suspend fun createMemory(
+        title: String,
         content: String,
         importance: Int,
-        layer: String = layerForImportance(importance)
+        layer: String = layerForImportance(importance),
+        status: String = "pending",
+        injectionEnabled: Boolean = false
     ): List<MemoryItemDto> {
         val cached = getMemories(allowFetch = false)
         val normalizedImportance = importanceForLayer(layer, importance)
         return try {
             unwrap(api.createMemory(mapOf(
+                "title" to title,
                 "content" to content,
                 "importance" to normalizedImportance,
                 "layer" to layer,
-                "status" to "approved",
-                "injection_enabled" to true,
+                "status" to status,
+                "injection_enabled" to injectionEnabled,
                 "source_message_ids" to emptyList<Long>()
             )))
             refreshMemories()
@@ -431,11 +435,12 @@ class AiFeaturesRepository @Inject constructor(
             val rowId = offlineQueue.enqueue(
                 com.scheduleplan.data.ai.PendingKinds.MEMORY_CREATE,
                 gson.toJson(mapOf(
+                    "title" to title,
                     "content" to content,
                     "importance" to normalizedImportance,
                     "layer" to layer,
-                    "status" to "approved",
-                    "injection_enabled" to true,
+                    "status" to status,
+                    "injection_enabled" to injectionEnabled,
                     "source_message_ids" to emptyList<Long>()
                 ))
             )
@@ -443,8 +448,11 @@ class AiFeaturesRepository @Inject constructor(
                 id = -rowId,
                 type = "memory",
                 content = content,
+                title = title,
                 importance = normalizedImportance,
-                layer = layer
+                layer = layer,
+                status = status,
+                injectionEnabled = injectionEnabled
             )
             cacheList("memories", optimistic)
             optimistic
@@ -460,6 +468,7 @@ class AiFeaturesRepository @Inject constructor(
         if (memory.id < 0) return updated
         val payload = mapOf(
             "id" to memory.id,
+            "title" to (memory.title?.takeIf { it.isNotBlank() } ?: memory.content.take(120)),
             "content" to memory.content,
             "importance" to memory.importance,
             "layer" to if (memory.layer.isBlank()) layerForImportance(memory.importance) else memory.layer,

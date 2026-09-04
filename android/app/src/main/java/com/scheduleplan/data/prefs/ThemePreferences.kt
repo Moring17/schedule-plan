@@ -13,14 +13,22 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-/** 主题风格：莫兰迪 / 液态玻璃。决定玻璃质感与布局风格。 */
+/**
+ * 主题壳排布：不改变页面信息架构，只决定全局表面和背景的呈现方式。
+ * 旧 key 保持不变，已有用户的莫兰迪/液态玻璃偏好可直接兼容。
+ */
 enum class ThemeStyle(val key: String, val label: String) {
-    MORANDI("morandi", "莫兰迪"),
-    LIQUID("liquid", "液态玻璃");
+    PAPER("paper", "赴约纸页"),
+    CLIENT("client", "客户端简洁"),
+    OFFICIAL("official", "黑白版");
 
     companion object {
-        fun from(value: String?): ThemeStyle =
-            entries.firstOrNull { it.key == value } ?: MORANDI
+        fun from(value: String?): ThemeStyle = when (value) {
+            // 兼容升级前已经保存的样式 key。
+            "morandi", "stacked" -> PAPER
+            "liquid" -> CLIENT
+            else -> entries.firstOrNull { it.key == value } ?: PAPER
+        }
     }
 }
 
@@ -37,17 +45,24 @@ enum class ThemeMode(val key: String, val label: String) {
 }
 
 /** 配色方案：在两种风格之上叠加的调色板（参考橘瓣的个性化定制）。 */
-enum class ThemePalette(val key: String, val label: String) {
-    DEFAULT("default", "原色"),
-    SAKURA("sakura", "樱粉"),
-    HONEY("honey", "蜜橘"),
-    MINT("mint", "薄荷"),
-    LAVENDER("lavender", "暮紫"),
-    OCEAN("ocean", "深海");
+enum class ThemePalette(val key: String, val label: String, val note: String) {
+    DEFAULT("default", "初始原色", "保留最初设计"),
+    REDLEAF("redleaf", "红叶纸", "温暖、安静"),
+    BLUE("blue", "晴空蓝", "澄蓝、轻亮"),
+    SAKURA("sakura", "樱雾粉", "旧粉、柔和"),
+    WISTERIA("wisteria", "紫藤暮", "灰紫、安静"),
+    TIDE("tide", "潮汐青", "海盐、透气"),
+    AMBER("amber", "蜜糖琥珀", "茶金、松软");
 
     companion object {
-        fun from(value: String?): ThemePalette =
-            entries.firstOrNull { it.key == value } ?: DEFAULT
+        fun from(value: String?): ThemePalette = when (value) {
+            // 旧版自定义色板迁移到最接近的 Fuyue 色板。
+            "honey" -> AMBER
+            "mint" -> TIDE
+            "lavender" -> WISTERIA
+            "ocean" -> BLUE
+            else -> entries.firstOrNull { it.key == value } ?: DEFAULT
+        }
     }
 }
 
@@ -77,7 +92,7 @@ enum class AvatarFrame(val key: String, val label: String) {
 }
 
 data class ThemeSettings(
-    val style: ThemeStyle = ThemeStyle.MORANDI,
+    val style: ThemeStyle = ThemeStyle.PAPER,
     val mode: ThemeMode = ThemeMode.SYSTEM,
     val palette: ThemePalette = ThemePalette.DEFAULT,
     /** 聊天气泡不透明度：0.3（很透）~ 1.0（实色）。 */

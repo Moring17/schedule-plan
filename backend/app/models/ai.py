@@ -136,6 +136,7 @@ class MemoryItem(TimestampMixin, Base):
     __tablename__ = "memory_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     type: Mapped[str] = mapped_column(String(30), default="event", nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     importance: Mapped[int] = mapped_column(Integer, default=3, nullable=False)  # 1-5

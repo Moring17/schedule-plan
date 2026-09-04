@@ -72,6 +72,7 @@ data class MemoryItemDto(
     @SerializedName("id") val id: Long,
     @SerializedName("type") val type: String,
     @SerializedName("content") val content: String,
+    @SerializedName("title") val title: String? = null,
     @SerializedName("importance") val importance: Int = 3,
     @SerializedName("layer") val layer: String = "",
     @SerializedName("status") val status: String = "approved",

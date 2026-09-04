@@ -28,6 +28,7 @@ class HistoryImportRequest(BaseModel):
 
 
 class MemoryCreate(BaseModel):
+    title: str | None = Field(default=None, max_length=120)
     content: str = Field(min_length=1, max_length=4000)
     type: str = "event"
     importance: int = Field(default=3, ge=1, le=5)
@@ -40,6 +41,7 @@ class MemoryCreate(BaseModel):
 
 
 class MemoryUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=120)
     content: str | None = Field(default=None, min_length=1, max_length=4000)
     type: str | None = Field(default=None, max_length=30)
     importance: int | None = Field(default=None, ge=1, le=5)

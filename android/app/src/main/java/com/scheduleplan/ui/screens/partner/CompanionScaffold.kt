@@ -11,13 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,10 +34,11 @@ import com.scheduleplan.ui.theme.LocalThemeStyle
 @Composable
 fun CompanionScaffold(
     title: String,
+    subtitle: String? = null,
     onBack: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    FullscreenScaffold(title = title, onBack = onBack, content = content)
+    FullscreenScaffold(title = title, subtitle = subtitle, onBack = onBack, content = content)
 }
 
 /** 页面顶部说明文字（统一风格）。 */
@@ -109,24 +108,21 @@ fun CardSurface(
     content: @Composable () -> Unit
 ) {
     val themeStyle = LocalThemeStyle.current
-    val liquid = themeStyle == ThemeStyle.LIQUID
+    val shape = when (themeStyle) {
+        ThemeStyle.PAPER -> RoundedCornerShape(topStart = 20.dp, topEnd = 14.dp, bottomEnd = 20.dp, bottomStart = 14.dp)
+        ThemeStyle.CLIENT -> RoundedCornerShape(12.dp)
+        ThemeStyle.OFFICIAL -> RoundedCornerShape(5.dp)
+    }
     Surface(
         modifier = modifier,
-        color = if (liquid) {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        } else {
-            color ?: MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.30f)
-        },
-        shape = RoundedCornerShape(12.dp),
+        color = color ?: MaterialTheme.colorScheme.surface,
+        shape = shape,
         tonalElevation = 0.dp,
-        border = if (liquid) {
-            androidx.compose.foundation.BorderStroke(
-                1.dp,
-                Color.White.copy(alpha = if (isSystemInDarkTheme()) 0.12f else 0.45f)
-            )
-        } else {
-            null
-        }
+        shadowElevation = if (themeStyle == ThemeStyle.PAPER) 1.dp else 0.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outline
+        )
     ) {
         content()
     }

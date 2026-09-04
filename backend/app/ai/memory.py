@@ -67,6 +67,7 @@ async def remember(
     db: AsyncSession,
     content: str,
     *,
+    title: str | None = None,
     type_: str = "event",
     importance: int = 3,
     layer: str | None = None,
@@ -85,6 +86,7 @@ async def remember(
     - embedding 可用时语义查重：与既有记忆 cosine ≥ 阈值视为同一件事，不攒垃圾。
     """
     content = (content or "")[:4000]
+    title = (title or content[:120]).strip()[:120]
     importance = max(1, min(5, importance))
     layer = layer or ("L3" if importance >= 5 else "L2" if importance >= 3 else "L1")
 
@@ -123,6 +125,8 @@ async def remember(
             return best, False
 
     if existing is not None:
+        if title:
+            existing.title = title
         existing.importance = max(existing.importance, importance)
         existing.layer = layer if importance >= existing.importance else existing.layer
         existing.is_unresolved = existing.is_unresolved or is_unresolved
@@ -136,6 +140,7 @@ async def remember(
         return existing, False
 
     item = MemoryItem(
+        title=title,
         type=type_,
         content=content,
         importance=importance,

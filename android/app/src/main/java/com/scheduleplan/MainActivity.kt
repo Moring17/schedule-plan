@@ -19,7 +19,9 @@ import com.scheduleplan.ui.navigation.NavGraph
 import com.scheduleplan.ui.theme.SchedulePlanTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
@@ -36,9 +38,14 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
+        // 在系统启动画面期间先取得持久化主题，避免 Compose 首帧短暂绘制默认配色。
+        val initialThemeSettings = runBlocking(Dispatchers.IO) {
+            runCatching { themePreferences.settings.first() }
+                .getOrDefault(ThemeSettings())
+        }
         setContent {
             val themeSettings by themePreferences.settings
-                .collectAsStateWithLifecycle(initialValue = ThemeSettings())
+                .collectAsStateWithLifecycle(initialValue = initialThemeSettings)
             SchedulePlanTheme(settings = themeSettings) {
                 val navController = rememberNavController()
                 NavGraph(navController = navController)

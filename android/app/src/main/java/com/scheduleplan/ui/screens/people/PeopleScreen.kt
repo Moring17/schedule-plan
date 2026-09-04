@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,7 +32,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.scheduleplan.ui.screens.partner.CardSurface
 import com.scheduleplan.ui.screens.partner.PageHint
-import com.scheduleplan.ui.screens.partner.SectionTitle
 import com.scheduleplan.ui.shell.FullscreenScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,7 +63,7 @@ fun PeopleScreen(
         }
     }
 
-    FullscreenScaffold(title = "人物", onBack = onBack) {
+    FullscreenScaffold(title = "我们是谁", onBack = onBack) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
@@ -79,20 +82,25 @@ fun PeopleScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "把你希望被理解的方式，和她应当保持的性格与边界，分别放在清晰的位置。",
+                            text = "名字、关系和相处原则会回到每一次对话，只保留真正影响陪伴体验的资料。",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
-            item { SectionTitle("我的个性化") }
             item {
                 CardSurface(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        PersonCardHeader(
+                            role = "使用者",
+                            title = "我的个性化",
+                            description = "告诉她你是谁，以及你希望怎样被理解"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
                         ProfileField(
                             label = "称呼",
                             helper = "希望她怎么叫你",
@@ -127,19 +135,25 @@ fun PeopleScreen(
                         )
                         Button(
                             onClick = viewModel::saveProfile,
-                            enabled = state.profileDirty
+                            enabled = state.profileDirty,
+                            modifier = Modifier.fillMaxWidth()
                         ) { Text(if (state.profileDirty) "保存个性化" else "已保存") }
                     }
                 }
             }
-            item { SectionTitle("她的人设") }
             item {
                 CardSurface(modifier = Modifier.fillMaxWidth()) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        PageHint("人设会随对话上下文提供给她；导入角色卡只生成草稿，不会自动覆盖当前设定。")
+                        PersonCardHeader(
+                            role = "陪伴者",
+                            title = "她的人设",
+                            description = "稳定性格、说话方式、关系边界与相处约定"
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.18f))
+                        PageHint("保存后会进入对话上下文；导入角色卡只生成草稿，不会自动覆盖当前设定。")
                         OutlinedTextField(
                             value = state.persona,
                             onValueChange = viewModel::onPersonaChange,
@@ -148,17 +162,21 @@ fun PeopleScreen(
                             maxLines = 16,
                             placeholder = { Text("描述她的性格、说话方式、边界与相处约定…") }
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Button(
-                                onClick = viewModel::savePersona,
-                                enabled = state.personaDirty
-                            ) { Text(if (state.personaDirty) "保存人设" else "已保存") }
-                            Spacer(Modifier.width(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             TextButton(
                                 onClick = {
                                     cardPicker.launch(arrayOf("image/png", "application/json"))
                                 }
                             ) { Text("导入角色卡") }
+                            Spacer(Modifier.width(6.dp))
+                            Button(
+                                onClick = viewModel::savePersona,
+                                enabled = state.personaDirty
+                            ) { Text(if (state.personaDirty) "保存人设" else "已保存") }
                         }
                     }
                 }
@@ -192,6 +210,33 @@ fun PeopleScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PersonCardHeader(role: String, title: String, description: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(999.dp)
+            ) {
+                Text(
+                    text = role,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+            }
+            Spacer(Modifier.width(9.dp))
+            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        }
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(2.dp))
     }
 }
 

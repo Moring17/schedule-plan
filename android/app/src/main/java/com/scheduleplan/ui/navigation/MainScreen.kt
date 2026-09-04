@@ -5,7 +5,6 @@ import android.view.WindowManager
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,10 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.scheduleplan.data.prefs.ThemeStyle
 import com.scheduleplan.ui.screens.home.HomeScreen
 import com.scheduleplan.ui.screens.partner.ChatScreen
 import com.scheduleplan.ui.screens.plan.PlanListScreen
@@ -44,7 +40,6 @@ import com.scheduleplan.ui.shell.AppDrawerItem
 import com.scheduleplan.ui.shell.AppMainTab
 import com.scheduleplan.ui.shell.AppShell
 import com.scheduleplan.ui.shell.DrawerDestination
-import com.scheduleplan.ui.theme.LocalThemeStyle
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,8 +61,6 @@ fun MainScreen(
     onOpenTagManage: () -> Unit
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AppMainTab.PLAN) }
-    val darkTheme = isSystemInDarkTheme()
-    val themeStyle = LocalThemeStyle.current
     val imeVisible = WindowInsets.isImeVisible
     val context = LocalContext.current
 
@@ -143,23 +136,7 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .background(
-                    Brush.verticalGradient(
-                        colors = if (darkTheme) {
-                            listOf(Color.Transparent, Color.Transparent)
-                        } else if (themeStyle == ThemeStyle.LIQUID) {
-                            listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
-                            )
-                        } else {
-                            listOf(
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                                Color.Transparent
-                            )
-                        }
-                    )
-                )
+                .background(MaterialTheme.colorScheme.background)
         ) {
             Crossfade(
                 targetState = selectedTab,

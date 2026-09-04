@@ -17,6 +17,7 @@ data class MemoriesUiState(
     val memories: List<MemoryItemDto> = emptyList(),
     val memoryInput: String = "",
     val editor: MemoryItemDto? = null,
+    val creating: Boolean = false,
     val error: String? = null
 )
 
@@ -59,15 +60,21 @@ class MemoriesViewModel @Inject constructor(
         _uiState.update { it.copy(memoryInput = text) }
     }
 
-    fun addMemory() {
-        val text = _uiState.value.memoryInput.trim()
-        if (text.isEmpty()) return
-        viewModelScope.launch {
-            runCatching { repository.createMemory(text, 4) }
-                .onSuccess { memories ->
-                    _uiState.update { it.copy(memories = memories, memoryInput = "") }
-                }
-                .onFailure { error -> _uiState.update { it.copy(error = error.message) } }
+    fun openCreate() {
+        _uiState.update {
+            it.copy(
+                creating = true,
+                editor = MemoryItemDto(
+                    id = 0,
+                    type = "memory",
+                    title = "",
+                    content = "",
+                    importance = 2,
+                    layer = "L1",
+                    status = "pending",
+                    injectionEnabled = false
+                )
+            )
         }
     }
 
@@ -80,7 +87,14 @@ class MemoriesViewModel @Inject constructor(
     }
 
     fun setInjectionEnabled(memory: MemoryItemDto, enabled: Boolean) {
-        val changed = memory.copy(injectionEnabled = enabled)
+        if (enabled && _uiState.value.memories.count { it.status == "approved" && it.injectionEnabled } >= 200) {
+            _uiState.update { it.copy(error = "已有 200 条记忆参与召回，请先停用一条再启用新记忆。") }
+            return
+        }
+        val changed = memory.copy(
+            injectionEnabled = enabled,
+            status = if (enabled) "approved" else "pending"
+        )
         viewModelScope.launch {
             runCatching { repository.updateMemory(changed) }
                 .onSuccess { memories -> _uiState.update { it.copy(memories = memories) } }
@@ -89,11 +103,15 @@ class MemoriesViewModel @Inject constructor(
     }
 
     fun openEditor(memory: MemoryItemDto) {
-        _uiState.update { it.copy(editor = memory) }
+        _uiState.update { it.copy(editor = memory, creating = false) }
     }
 
     fun closeEditor() {
-        _uiState.update { it.copy(editor = null) }
+        _uiState.update { it.copy(editor = null, creating = false) }
+    }
+
+    fun editTitle(value: String) {
+        _uiState.update { state -> state.copy(editor = state.editor?.copy(title = value)) }
     }
 
     fun editContent(value: String) {
@@ -117,10 +135,24 @@ class MemoriesViewModel @Inject constructor(
 
     fun saveEditor() {
         val editor = _uiState.value.editor ?: return
-        if (editor.content.isBlank()) return
+        if (editor.title.isNullOrBlank() || editor.content.isBlank()) return
+        val creating = _uiState.value.creating
         viewModelScope.launch {
-            runCatching { repository.updateMemory(editor) }
-                .onSuccess { memories -> _uiState.update { it.copy(memories = memories, editor = null) } }
+            runCatching {
+                if (creating) {
+                    repository.createMemory(
+                        title = editor.title.orEmpty().trim(),
+                        content = editor.content.trim(),
+                        importance = editor.importance,
+                        layer = editor.layer,
+                        status = "pending",
+                        injectionEnabled = false
+                    )
+                } else {
+                    repository.updateMemory(editor.copy(title = editor.title.orEmpty().trim(), content = editor.content.trim()))
+                }
+            }
+                .onSuccess { memories -> _uiState.update { it.copy(memories = memories, editor = null, creating = false) } }
                 .onFailure { error -> _uiState.update { it.copy(error = error.message) } }
         }
     }

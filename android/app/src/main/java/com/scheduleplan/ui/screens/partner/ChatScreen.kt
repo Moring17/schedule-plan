@@ -1,7 +1,6 @@
 package com.scheduleplan.ui.screens.partner
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,12 +18,9 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.scheduleplan.data.ai.MessageTimeStamp
-import com.scheduleplan.data.prefs.AvatarFrame
 import com.scheduleplan.data.prefs.ThinkingStyle
 import com.scheduleplan.data.prefs.ThemeSettings
 import kotlinx.coroutines.delay
@@ -213,10 +208,6 @@ private fun MessageBubble(
             horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
             verticalAlignment = Alignment.Top
         ) {
-            if (!isUser) {
-                AiAvatar(themeSettings.avatarFrame)
-                Spacer(Modifier.width(8.dp))
-            }
             Surface(
                 modifier = Modifier
                     .wrapContentWidth()
@@ -280,67 +271,6 @@ private fun ThinkingSection(thinking: String?, style: ThinkingStyle) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 6.dp)
         )
-    }
-}
-
-/** AI 头像 + 装饰框（参考橘瓣的头像框个性化）。 */
-@Composable
-private fun AiAvatar(frame: AvatarFrame) {
-    val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    val outlineColor = MaterialTheme.colorScheme.outline
-    val containerColor = MaterialTheme.colorScheme.primaryContainer
-    val inner: @Composable () -> Unit = {
-        Box(
-            modifier = Modifier
-                .size(30.dp)
-                .clip(CircleShape)
-                .background(containerColor),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Favorite,
-                contentDescription = null,
-                tint = primary,
-                modifier = Modifier.size(14.dp)
-            )
-        }
-    }
-    when (frame) {
-        AvatarFrame.NONE -> inner()
-        AvatarFrame.GRADIENT -> Box(
-            modifier = Modifier
-                .size(36.dp)
-                .border(2.dp, Brush.sweepGradient(listOf(primary, tertiary, primary)), CircleShape)
-                .padding(2.dp),
-            contentAlignment = Alignment.Center
-        ) { inner() }
-        AvatarFrame.RING -> Box(
-            modifier = Modifier
-                .size(40.dp)
-                .border(1.5.dp, primary, CircleShape)
-                .padding(3.dp)
-                .border(1.dp, outlineColor.copy(alpha = 0.55f), CircleShape)
-                .padding(3.dp),
-            contentAlignment = Alignment.Center
-        ) { inner() }
-        AvatarFrame.GLOW -> Box(
-            modifier = Modifier.size(40.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(primary.copy(alpha = 0.16f))
-            )
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .border(1.5.dp, primary.copy(alpha = 0.5f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) { inner() }
-        }
     }
 }
 

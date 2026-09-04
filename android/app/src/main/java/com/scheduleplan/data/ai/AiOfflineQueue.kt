@@ -108,6 +108,7 @@ class AiOfflineQueue @Inject constructor(
             )
             PendingKinds.MEMORY_CREATE -> api.createMemory(
                 mapOf(
+                    "title" to text("title"),
                     "content" to text("content"),
                     "importance" to (long("importance")?.toInt() ?: 3),
                     "layer" to text("layer"),
@@ -119,6 +120,7 @@ class AiOfflineQueue @Inject constructor(
             PendingKinds.MEMORY_UPDATE -> api.updateMemory(
                 long("id") ?: return false,
                 mapOf(
+                    "title" to text("title"),
                     "content" to text("content"),
                     "importance" to (long("importance")?.toInt() ?: 3),
                     "layer" to text("layer"),

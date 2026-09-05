@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-/** Home 健康区状态：唯一数据源为 Gadgetbridge 快照（HC 通道已排除，决策见 docs/健康页完善方案.md §2）。 */
+/** Home 健康区状态：唯一数据源为 Gadgetbridge 快照（HC 通道已排除，决策见 docs/相关方案/健康页完善方案.md §2）。 */
 data class HomeUiState(
     val gbConfigured: Boolean = false,
     val gbSnapshot: GbHealthSnapshot? = null,

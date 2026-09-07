@@ -7,7 +7,9 @@ import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.logging.HttpLoggingInterceptor
 import java.io.IOException
 import retrofit2.Retrofit
@@ -15,19 +17,28 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
+internal object NetworkAccessPolicy {
+    fun allows(requestUrl: HttpUrl, backendBaseUrl: HttpUrl, backendEnabled: Boolean): Boolean =
+        backendEnabled ||
+            requestUrl.scheme != backendBaseUrl.scheme ||
+            requestUrl.host != backendBaseUrl.host ||
+            requestUrl.port != backendBaseUrl.port
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
     // 由构建配置注入：local.properties 中 apiBaseUrl 可覆盖
     private const val BASE_URL = BuildConfig.API_BASE_URL
+    private val BACKEND_BASE_URL = BASE_URL.toHttpUrl()
 
     @Provides
     @Singleton
     fun provideOkHttpClient(): OkHttpClient =
         OkHttpClient.Builder()
             .addInterceptor { chain ->
-                if (!BuildConfig.BACKEND_ENABLED) {
+                if (!NetworkAccessPolicy.allows(chain.request().url, BACKEND_BASE_URL, BuildConfig.BACKEND_ENABLED)) {
                     throw IOException("体验版未配置后端")
                 }
                 chain.proceed(chain.request())

@@ -1,8 +1,23 @@
 """应用配置：从环境变量或 .env 文件读取。"""
 
+from dataclasses import dataclass
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+@dataclass(frozen=True)
+class AiProviderConfig:
+    """一个已解析的 OpenAI 兼容模型供应商配置。"""
+
+    provider: str
+    base_url: str
+    api_key: str
+    model: str
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.api_key.strip() and self.model.strip())
 
 
 class Settings(BaseSettings):
@@ -37,6 +52,17 @@ class Settings(BaseSettings):
     # 思维链按输出价计费，是单条对话成本的大头。
     AI_REASONING_EFFORT: str = "low"
 
+    # 分供应商配置。空值会回退到旧版 AI_*（当前供应商）或内置默认值。
+    AI_DEEPSEEK_BASE_URL: str = ""
+    AI_DEEPSEEK_API_KEY: str = ""
+    AI_DEEPSEEK_MODEL: str = ""
+    AI_GLM_BASE_URL: str = ""
+    AI_GLM_API_KEY: str = ""
+    AI_GLM_MODEL: str = ""
+    AI_GPT_BASE_URL: str = ""
+    AI_GPT_API_KEY: str = ""
+    AI_GPT_MODEL: str = ""
+
     # 服务器主动推送（ntfy 起步，后续小米推送 / FCM）
     PUSH_PROVIDER: str = "none"  # none | ntfy | mipush | fcm
     NTFY_BASE_URL: str = "https://ntfy.sh"
@@ -57,6 +83,32 @@ class Settings(BaseSettings):
     HEARTBEAT_MAX_PER_NIGHT: int = 2
     HEARTBEAT_MIN_INTERVAL_MINUTES: int = 190
     HEARTBEAT_IDLE_MINUTES: int = 40
+
+    def ai_provider_config(self, provider: str | None = None) -> AiProviderConfig:
+        """解析供应商；兼容旧版单供应商 AI_* 配置。"""
+        selected = (provider or self.AI_PROVIDER).strip().lower()
+        if selected not in {"deepseek", "glm", "gpt"}:
+            selected = "deepseek"
+        defaults = {
+            "deepseek": ("https://api.deepseek.com", "deepseek-v4-flash"),
+            "glm": ("https://open.bigmodel.cn/api/paas/v4", "glm-5.2"),
+            "gpt": ("https://api.openai.com/v1", "gpt-5"),
+        }
+        prefix = {"deepseek": "AI_DEEPSEEK", "glm": "AI_GLM", "gpt": "AI_GPT"}[selected]
+        own_base = str(getattr(self, f"{prefix}_BASE_URL")).strip()
+        own_key = str(getattr(self, f"{prefix}_API_KEY")).strip()
+        own_model = str(getattr(self, f"{prefix}_MODEL")).strip()
+        legacy_active = selected == self.AI_PROVIDER.strip().lower()
+        default_base, default_model = defaults[selected]
+        return AiProviderConfig(
+            provider=selected,
+            base_url=(own_base or (self.AI_BASE_URL.strip() if legacy_active else "") or default_base).rstrip("/"),
+            api_key=own_key or (self.AI_API_KEY.strip() if legacy_active else ""),
+            model=own_model or (self.AI_MODEL.strip() if legacy_active else "") or default_model,
+        )
+
+    def configured_ai_providers(self) -> list[AiProviderConfig]:
+        return [self.ai_provider_config(name) for name in ("deepseek", "glm", "gpt")]
 
     @property
     def database_url(self) -> str:

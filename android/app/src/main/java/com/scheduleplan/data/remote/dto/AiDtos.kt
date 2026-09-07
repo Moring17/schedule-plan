@@ -93,9 +93,18 @@ data class PersonaData(
     @SerializedName("content") val content: String
 )
 
+data class AiProviderOption(
+    @SerializedName("provider") val provider: String = "",
+    @SerializedName("model") val model: String = "",
+    @SerializedName("base_url") val baseUrl: String = "",
+    @SerializedName("configured") val configured: Boolean = false
+)
+
 data class AiProviderData(
     @SerializedName("provider") val provider: String = "",
-    @SerializedName("model") val model: String = ""
+    @SerializedName("model") val model: String = "",
+    @SerializedName("configured") val configured: Boolean = false,
+    @SerializedName("providers") val providers: List<AiProviderOption> = emptyList()
 )
 
 data class HeartbeatStatus(

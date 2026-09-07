@@ -13,6 +13,7 @@ from app.config import get_settings
 from app.models.ai import AiMessage
 from app.ai.context import _history_messages, build_system_prompt
 from app.ai.llm import LLMClient, LLMError
+from app.ai.providers import get_active_provider
 from app.ai.summary import maybe_summarize
 from app.ai.tools import TOOL_SPECS, execute_tool
 
@@ -73,7 +74,7 @@ async def run_chat(
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
         messages.extend(history)
 
-        client = LLMClient()
+        client = LLMClient(await get_active_provider(db))
         max_rounds = get_settings().AI_MAX_TOOL_ROUNDS
         final_content = ""
         final_thinking = ""

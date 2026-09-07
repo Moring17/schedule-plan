@@ -554,6 +554,9 @@ class AiFeaturesRepository @Inject constructor(
 
     suspend fun getProvider(): AiProviderData? = unwrap(api.getProvider())
 
+    suspend fun setProvider(provider: String): AiProviderData? =
+        unwrap(api.setProvider(mapOf("provider" to provider)))
+
     suspend fun getHeartbeatStatus(): HeartbeatStatus? =
         unwrap(api.getHeartbeat())
 

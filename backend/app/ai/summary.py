@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.llm import LLMClient, LLMError
+from app.ai.providers import get_active_provider
 from app.models.ai import AiMessage, ConversationSummary
 
 logger = logging.getLogger(__name__)
@@ -98,7 +99,7 @@ async def maybe_summarize(
     ]
 
     try:
-        resp = await LLMClient().complete(prompt)
+        resp = await LLMClient(await get_active_provider(db)).complete(prompt)
     except LLMError as exc:
         logger.warning("滚动摘要生成失败：%s", exc)
         return {"ok": False, "reason": f"LLM 调用失败：{exc}"}

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.scheduleplan.data.ai.OfflinePromptBuilder
 import com.scheduleplan.data.prefs.AiDirectSettings
+import com.scheduleplan.data.prefs.AiRouteMode
 import com.scheduleplan.data.prefs.ThemePreferences
 import com.scheduleplan.data.prefs.ThemeSettings
 import com.scheduleplan.data.remote.AiEvent
@@ -123,24 +124,25 @@ class ChatViewModel @Inject constructor(
         sendJob = viewModelScope.launch {
             val useDirect = shouldGoDirect()
             _uiState.update { it.copy(direct = useDirect) }
-            if (useDirect) {
-                sendViaDirect(text)
-            } else {
-                sendViaBackend(text)
+            if (useDirect && !directSettings.usable) {
+                _uiState.update {
+                    it.copy(
+                        connection = ChatConnection.ERROR,
+                        error = "${directSettings.provider.label} 直连配置不完整，请先在模型页填写 HTTPS 接口、模型名和 API Key",
+                        input = lastSentText.orEmpty()
+                    )
+                }
+                return@launch
             }
+            if (useDirect) sendViaDirect(text) else sendViaBackend(text)
         }
     }
 
-    /**
-     * 是否走离线直连：开关打开 + 填了 Key + 后端 3 秒内探不通。
-     * 探测失败（PC 关机/断网）不阻塞发送。
-     */
-    private suspend fun shouldGoDirect(): Boolean {
-        if (!directSettings.usable) {
-            return false
-        }
-        // 探测走 probeBackend 缓存：后端离线时最多 800ms 判定，不再每次等 3 秒
-        return !probeBackend()
+    /** 按模型页路由选择后端在线、手机直连或自动降级。 */
+    private suspend fun shouldGoDirect(): Boolean = when (directSettings.routeMode) {
+        AiRouteMode.BACKEND -> false
+        AiRouteMode.DIRECT -> true
+        AiRouteMode.AUTO -> directSettings.usable && !probeBackend()
     }
 
     private suspend fun sendViaBackend(text: String) {

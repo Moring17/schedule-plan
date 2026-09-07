@@ -41,7 +41,7 @@ internal data class ToolCallAcc(
 )
 
 /**
- * 离线直连：App 直接调 DeepSeek（OpenAI 兼容 /chat/completions，SSE）。
+ * 手机直连：App 调用所选 OpenAI 兼容供应商（/chat/completions，SSE）。
  * 产出与 AiChatClient 相同的 AiEvent 流，ViewModel 无感切换。
  * 带本地计划工具循环：finish_reason=tool_calls 时本地执行后回填继续，上限 4 轮。
  */
@@ -130,20 +130,20 @@ class DirectChatClient @Inject constructor(
         messages: List<Map<String, Any?>>,
         settings: AiDirectSettings
     ): Flow<RoundEvent> = callbackFlow {
-        val body = gson.toJson(
-            mapOf(
-                "model" to settings.model,
-                "messages" to messages,
-                "stream" to true,
-                "tools" to directTools.schemas,
-                // 直连思考档位与后端在线一致用 medium：low 档 DeepSeek 基本不输出
-                // reasoning_content，思维链气泡/标签会消失（用户反馈"思维链修没了"）。
-                "reasoning_effort" to "medium"
-            )
-        ).toRequestBody("application/json".toMediaType())
+        val payload = mutableMapOf<String, Any?>(
+            "model" to settings.model,
+            "messages" to messages,
+            "stream" to true,
+            "tools" to directTools.schemas
+        )
+        if (settings.provider.storedValue == "deepseek") {
+            // DeepSeek 直连保持思维链输出；GLM/GPT 不发送供应商不通用的参数。
+            payload["reasoning_effort"] = "medium"
+        }
+        val body = gson.toJson(payload).toRequestBody("application/json".toMediaType())
 
         val request = Request.Builder()
-            .url("https://api.deepseek.com/chat/completions")
+            .url(settings.chatCompletionsUrl)
             .header("Authorization", "Bearer ${settings.apiKey}")
             .post(body)
             .build()
@@ -172,11 +172,11 @@ class DirectChatClient @Inject constructor(
                 response: Response?
             ) {
                 val msg = when {
-                    response?.code == 401 -> "直连失败（HTTP 401）：API Key 不对，去设置页检查"
-                    response?.code == 402 -> "直连失败（HTTP 402）：DeepSeek 账户余额不足"
-                    response != null -> "直连失败（HTTP ${response.code}）"
-                    t != null -> "直连失败：${t.message}"
-                    else -> "直连失败：无法连接 DeepSeek"
+                    response?.code == 401 -> "${settings.provider.label} 直连失败（HTTP 401）：API Key 不正确"
+                    response?.code == 402 -> "${settings.provider.label} 直连失败（HTTP 402）：账户余额不足"
+                    response != null -> "${settings.provider.label} 直连失败（HTTP ${response.code}）"
+                    t != null -> "${settings.provider.label} 直连失败：${t.message}"
+                    else -> "${settings.provider.label} 直连失败：无法连接模型服务"
                 }
                 trySendBlocking(RoundEvent.Error(msg))
                 close()

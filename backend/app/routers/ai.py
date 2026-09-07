@@ -16,6 +16,7 @@ from app.ai.heartbeat import (
     set_heartbeat_on,
 )
 from app.ai.memory import remember
+from app.ai.providers import get_active_provider, provider_status
 from app.config import get_settings
 from app.database import get_db
 from app.services.push import get_push_provider, push_notification, set_push_on
@@ -485,11 +486,8 @@ async def trigger_heartbeat(
 
 @router.get("/provider")
 async def get_provider(db: AsyncSession = Depends(get_db)) -> dict:
-    row = (
-        await db.execute(select(AiSetting).where(AiSetting.key == "provider_override"))
-    ).scalar_one_or_none()
-    effective = row.value if row is not None else get_settings().AI_PROVIDER
-    return success(data={"provider": effective, "model": get_settings().AI_MODEL})
+    active = await get_active_provider(db)
+    return success(data=provider_status(active), message="获取模型供应商成功")
 
 
 @router.put("/provider")
@@ -497,6 +495,12 @@ async def set_provider(
     payload: ProviderUpdate,
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    config = get_settings().ai_provider_config(payload.provider)
+    if not config.configured:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{payload.provider.upper()} 尚未在服务器 .env 中配置 API Key",
+        )
     row = (
         await db.execute(select(AiSetting).where(AiSetting.key == "provider_override"))
     ).scalar_one_or_none()
@@ -505,7 +509,7 @@ async def set_provider(
     else:
         row.value = payload.provider
     await db.commit()
-    return success(data={"provider": payload.provider}, message="默认提供方已更新")
+    return success(data=provider_status(payload.provider), message="后端模型已切换")
 
 
 # ---------- 悄悄话 ----------

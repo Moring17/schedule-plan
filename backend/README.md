@@ -37,6 +37,20 @@ MYSQL_PASSWORD=你的密码
 MYSQL_DATABASE=schedule_plan
 ```
 
+模型供应商在同一份 `.env` 中分别配置，未填写 Key 的供应商不会在 App 模型页中启用：
+
+```ini
+AI_PROVIDER=deepseek
+AI_DEEPSEEK_API_KEY=你的_DeepSeek_Key
+AI_DEEPSEEK_MODEL=deepseek-v4-flash
+AI_GLM_API_KEY=你的_GLM_Key
+AI_GLM_MODEL=glm-5.2
+AI_GPT_API_KEY=你的_OpenAI_Key
+AI_GPT_MODEL=gpt-5
+```
+
+服务器只保存后端模型 Key。App 的“模型”页可以切换已配置的后端供应商；手机直连使用另一套保存在 Android Keystore 中的供应商配置。
+
 ### 3. 初始化数据库
 
 ```powershell

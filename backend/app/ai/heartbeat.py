@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.context import _history_messages, build_system_prompt
 from app.ai.llm import LLMClient, LLMError
+from app.ai.providers import get_active_provider
 from app.ai.tools import TOOL_SPECS, execute_tool
 from app.config import get_settings
 from app.models.ai import AiMessage, AiSetting, NightNote
@@ -167,7 +168,7 @@ async def _complete_with_tools(
 ) -> tuple[str, int]:
     """非流式工具循环：返回（最终正文, 工具轮数）。"""
     settings = get_settings()
-    client = LLMClient()
+    client = LLMClient(await get_active_provider(db))
     content_parts: list[str] = []
     rounds = 0
     for _round in range(settings.AI_MAX_TOOL_ROUNDS):

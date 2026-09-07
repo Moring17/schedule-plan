@@ -64,7 +64,7 @@ class PushTokenCreate(BaseModel):
 
 
 class ProviderUpdate(BaseModel):
-    provider: str = Field(pattern="^(deepseek|gpt)$")
+    provider: Literal["deepseek", "glm", "gpt"]
 
 
 class WhisperCreate(BaseModel):

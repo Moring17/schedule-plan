@@ -139,6 +139,9 @@ interface AiApiService {
     @GET("ai/provider")
     suspend fun getProvider(): Response<ApiResponse<AiProviderData>>
 
+    @PUT("ai/provider")
+    suspend fun setProvider(@Body body: Map<String, String>): Response<ApiResponse<AiProviderData>>
+
     // --- 心跳与通知 ---
 
     @GET("ai/heartbeat")

@@ -20,30 +20,46 @@ class SecureApiKeyStore @Inject constructor(
 ) {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
-    fun read(): String? = runCatching {
-        val iv = preferences.getString(KEY_IV, null)?.decodeBase64() ?: return null
-        val encrypted = preferences.getString(KEY_CIPHERTEXT, null)?.decodeBase64() ?: return null
+    fun read(provider: String = "deepseek"): String? = runCatching {
+        val suffix = provider.safeSuffix()
+        val ivText = preferences.getString("${KEY_IV}_$suffix", null)
+            ?: if (provider == "deepseek") preferences.getString(KEY_IV, null) else null
+        val cipherText = preferences.getString("${KEY_CIPHERTEXT}_$suffix", null)
+            ?: if (provider == "deepseek") preferences.getString(KEY_CIPHERTEXT, null) else null
+        val iv = ivText?.decodeBase64() ?: return null
+        val encrypted = cipherText?.decodeBase64() ?: return null
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_LENGTH_BITS, iv))
         cipher.doFinal(encrypted).toString(Charsets.UTF_8)
     }.getOrNull()
 
-    fun write(value: String) {
+    fun write(value: String, provider: String = "deepseek") {
         if (value.isBlank()) {
-            clear()
+            clear(provider)
             return
         }
+        val suffix = provider.safeSuffix()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
         preferences.edit()
-            .putString(KEY_IV, cipher.iv.encodeBase64())
-            .putString(KEY_CIPHERTEXT, encrypted.encodeBase64())
+            .putString("${KEY_IV}_$suffix", cipher.iv.encodeBase64())
+            .putString("${KEY_CIPHERTEXT}_$suffix", encrypted.encodeBase64())
+            .also {
+                if (provider == "deepseek") it.remove(KEY_IV).remove(KEY_CIPHERTEXT)
+            }
             .apply()
     }
 
-    fun clear() {
-        preferences.edit().remove(KEY_IV).remove(KEY_CIPHERTEXT).apply()
+    fun clear(provider: String = "deepseek") {
+        val suffix = provider.safeSuffix()
+        preferences.edit()
+            .remove("${KEY_IV}_$suffix")
+            .remove("${KEY_CIPHERTEXT}_$suffix")
+            .also {
+                if (provider == "deepseek") it.remove(KEY_IV).remove(KEY_CIPHERTEXT)
+            }
+            .apply()
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -63,6 +79,7 @@ class SecureApiKeyStore @Inject constructor(
         return generator.generateKey()
     }
 
+    private fun String.safeSuffix(): String = lowercase().filter { it.isLetterOrDigit() }.ifBlank { "default" }
     private fun ByteArray.encodeBase64(): String = Base64.encodeToString(this, Base64.NO_WRAP)
     private fun String.decodeBase64(): ByteArray = Base64.decode(this, Base64.NO_WRAP)
 

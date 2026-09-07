@@ -16,11 +16,13 @@ class LLMError(RuntimeError):
 class LLMClient:
     """基于配置的 OpenAI 兼容客户端。"""
 
-    def __init__(self) -> None:
+    def __init__(self, provider: str | None = None) -> None:
         s = get_settings()
-        self.base_url = s.AI_BASE_URL.rstrip("/")
-        self.api_key = s.AI_API_KEY
-        self.model = s.AI_MODEL
+        config = s.ai_provider_config(provider)
+        self.provider = config.provider
+        self.base_url = config.base_url
+        self.api_key = config.api_key
+        self.model = config.model
         self.temperature = s.AI_TEMPERATURE
 
     def _headers(self) -> dict[str, str]:
@@ -84,7 +86,7 @@ class LLMClient:
         {"kind": "finish", "finish_reason": ...}     本轮回合结束
         """
         if not self.api_key:
-            raise LLMError("AI_API_KEY 未配置，请检查 backend/.env")
+            raise LLMError(f"{self.provider.upper()} API Key 未配置，请检查 backend/.env")
 
         body: dict[str, Any] = {
             "model": self.model,
@@ -96,12 +98,16 @@ class LLMClient:
             body["tools"] = tools
         # 思考档位（DeepSeek v4：默认 enabled+high，思维链按输出计价，是成本大头）
         effort = (get_settings().AI_REASONING_EFFORT or "").strip().lower()
-        if effort == "disabled":
+        if self.provider == "deepseek":
+            if effort == "disabled":
+                body["thinking"] = {"type": "disabled"}
+            elif effort in {"low", "medium", "high", "xhigh", "max"}:
+                body["reasoning_effort"] = effort
+        elif self.provider == "glm" and effort == "disabled":
             body["thinking"] = {"type": "disabled"}
-        elif effort in {"low", "medium", "high", "xhigh", "max"}:
-            body["reasoning_effort"] = effort
-        # 让最后一个 chunk 携带 usage（含缓存命中 / 思维链 token 明细），供成本观测
-        body["stream_options"] = {"include_usage": True}
+        # DeepSeek/OpenAI 支持末块 usage；GLM 兼容接口不依赖该扩展字段。
+        if self.provider != "glm":
+            body["stream_options"] = {"include_usage": True}
 
         url = f"{self.base_url}/chat/completions"
         timeout = httpx.Timeout(120.0, connect=10.0)

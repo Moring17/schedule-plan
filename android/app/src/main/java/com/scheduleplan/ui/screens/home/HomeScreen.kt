@@ -81,7 +81,7 @@ fun HomeScreen(
         item {
             MetricCard(
                 title = "步数",
-                value = snapshot?.steps?.let { formatSteps(it.toLong()) } ?: "--",
+                value = snapshot?.steps?.takeIf { it > 0 }?.let { formatSteps(it.toLong()) } ?: "--",
                 unit = "步",
                 subtitle = snapshot?.calories?.let { "卡路里 $it kcal" } ?: "卡路里 --",
                 accent = MaterialTheme.colorScheme.primary,

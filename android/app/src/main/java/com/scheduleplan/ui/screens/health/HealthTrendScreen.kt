@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.scheduleplan.data.local.entity.GbHealthDailyEntity
 import com.scheduleplan.data.health.GbActivitySample
+import com.scheduleplan.data.health.validRestingHeartRate
 import com.scheduleplan.ui.components.GlassCard
 import java.time.Instant
 import java.time.LocalDate
@@ -92,7 +93,7 @@ fun HealthTrendScreen(
         when {
             !configured -> GlassCard {
                 Text(
-                    text = "先到「设置 → 手环健康」选择 Gadgetbridge 导出目录，即可回填最近 8 天数据",
+                    text = "先到「主页工具 → 健康同步」选择 Gadgetbridge 导出目录，即可回填最近 8 天数据",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -106,7 +107,7 @@ fun HealthTrendScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "点右上「同步」让 Gadgetbridge 导出后自动回填",
+                        text = "在健康同步页触发手环同步与导出，再返回刷新",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -156,7 +157,7 @@ private fun TrendContent(days: List<GbHealthDailyEntity>, todaySamples: List<GbA
     GlassCard {
         when (metric) {
             TrendMetric.STEPS -> {
-                TrendSummary(sorted) { "${it.steps} 步" }
+                TrendSummary(sorted) { "${it.steps.takeIf { steps -> steps > 0 } ?: "--"} 步" }
                 TrendBarChart(
                     values = sorted.map { it.steps.takeIf { s -> s > 0 }?.toFloat() },
                     labels = labels,
@@ -171,9 +172,9 @@ private fun TrendContent(days: List<GbHealthDailyEntity>, todaySamples: List<GbA
                 ) { "${"%.1f".format(it)}h" }
             }
             TrendMetric.RESTING_HR -> {
-                TrendSummary(sorted) { "${it.hrResting ?: "--"} bpm" }
+                TrendSummary(sorted) { "${validRestingHeartRate(it.hrResting) ?: "--"} bpm" }
                 TrendLineChart(
-                    values = sorted.map { it.hrResting?.toFloat() },
+                    values = sorted.map { validRestingHeartRate(it.hrResting)?.toFloat() },
                     labels = labels,
                     lineColor = MaterialTheme.colorScheme.error
                 )
@@ -202,20 +203,21 @@ private fun TodayCurveContent(samples: List<GbActivitySample>) {
         }
     }
     Spacer(modifier = Modifier.height(10.dp))
-    val points = samples.mapNotNull { sample ->
+    val points = samples.map { sample ->
         val value = when (metric) {
             TodayMetric.HEART_RATE -> sample.heartRate
             TodayMetric.SPO2 -> sample.spo2
             TodayMetric.STRESS -> sample.stress
         }
-        value?.let { sample.timestampMs to it.toFloat() }
+        sample.timestampMs to value?.toFloat()
     }
-    val latest = points.lastOrNull()
+    val validPoints = points.mapNotNull { (timestamp, value) -> value?.let { timestamp to it } }
+    val latest = validPoints.lastOrNull()
     Text(
         text = if (latest == null) {
             "今天暂无${metric.label}采样"
         } else {
-            "今日 ${points.size} 个采样点 · 最近 ${formatTime(latest.first)} ${latest.second.toInt()}${metric.unit}"
+            "今日 ${validPoints.size} 个采样点 · 最近 ${formatTime(latest.first)} ${latest.second.toInt()}${metric.unit}"
         },
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -363,7 +365,7 @@ private fun TrendLineChart(
         points.forEachIndexed { i, p ->
             if (p != null) {
                 drawCircle(color = lineColor, radius = 3.dp.toPx(), center = p)
-                val next = points.drop(i + 1).firstOrNull { it != null }
+                val next = points.getOrNull(i + 1)
                 if (next != null) {
                     drawLine(
                         color = lineColor.copy(alpha = 0.7f),
@@ -381,7 +383,7 @@ private fun TrendLineChart(
 /** 当日折线：横轴固定为本地 0–24 时，采样点按真实时间定位。 */
 @Composable
 private fun TodayLineChart(
-    points: List<Pair<Long, Float>>,
+    points: List<Pair<Long, Float?>>,
     metric: TodayMetric,
     lineColor: Color
 ) {
@@ -421,7 +423,7 @@ private fun TodayLineChart(
             end = Offset(size.width, chartBottom),
             strokeWidth = 1.dp.toPx()
         )
-        if (points.isEmpty()) {
+        if (points.none { it.second != null }) {
             drawLabel(
                 textMeasurer, "暂无数据",
                 TextStyle(fontSize = 12.sp, color = labelColor),
@@ -429,7 +431,7 @@ private fun TodayLineChart(
             )
             return@Canvas
         }
-        val values = points.map { it.second }
+        val values = points.mapNotNull { it.second }
         val rawMin = values.min()
         val rawMax = values.max()
         val minV: Float
@@ -449,8 +451,9 @@ private fun TodayLineChart(
             }
         }
         fun yOf(value: Float) = chartBottom - ((value - minV) / (maxV - minV)) * (chartHeight - 20f) - 10f
-        val offsets = points.map { Offset(xOf(it.first), yOf(it.second)) }
+        val offsets = points.map { (timestamp, value) -> value?.let { Offset(xOf(timestamp), yOf(it)) } }
         offsets.zipWithNext().forEach { (from, to) ->
+            if (from == null || to == null) return@forEach
             drawLine(
                 color = lineColor.copy(alpha = 0.7f),
                 start = from,
@@ -459,7 +462,7 @@ private fun TodayLineChart(
                 cap = StrokeCap.Round
             )
         }
-        offsets.forEach { point -> drawCircle(color = lineColor, radius = 2.5.dp.toPx(), center = point) }
+        offsets.filterNotNull().forEach { point -> drawCircle(color = lineColor, radius = 2.5.dp.toPx(), center = point) }
         drawLabel(
             textMeasurer, "${rawMax.toInt()}",
             TextStyle(fontSize = 10.sp, color = labelColor),

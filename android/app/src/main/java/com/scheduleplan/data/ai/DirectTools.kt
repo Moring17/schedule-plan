@@ -2,7 +2,7 @@ package com.scheduleplan.data.ai
 
 import com.google.gson.JsonParser
 import com.scheduleplan.data.health.GadgetbridgeImporter
-import com.scheduleplan.data.health.GbHealthPreferences
+import com.scheduleplan.data.health.HealthContextBuilder
 import com.scheduleplan.data.repository.AiFeaturesRepository
 import com.scheduleplan.data.repository.PlanRepository
 import com.scheduleplan.domain.model.Plan
@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.first
 class DirectTools @Inject constructor(
     private val planRepository: PlanRepository,
     private val gadgetbridgeImporter: GadgetbridgeImporter,
-    private val gbHealthPreferences: GbHealthPreferences,
+    private val healthContextBuilder: HealthContextBuilder,
     private val aiFeaturesRepository: AiFeaturesRepository
 ) {
 
@@ -202,18 +202,16 @@ class DirectTools @Inject constructor(
     }
 
     private suspend fun getHealth(args: Map<String, Any?>): Pair<Boolean, String> {
-        // 默认先重读一次导出目录，拿最新数据；失败就退回缓存快照
+        // 默认先重读一次导出目录；无论刷新是否成功，都由共享 builder 从快照 + Room
+        // 生成与在线请求、离线 system prompt 相同口径的健康摘要。
         val refresh = (args["refresh"] as? Boolean) ?: (args["refresh"] as? String) != "false"
-        val snapshot = if (refresh) {
-            runCatching { gadgetbridgeImporter.refresh() }.getOrNull()
-                ?: gbHealthPreferences.snapshotOnce()
-        } else {
-            gbHealthPreferences.snapshotOnce()
-        } ?: return false to (
+        if (refresh) runCatching { gadgetbridgeImporter.refresh() }
+        val summary = runCatching { healthContextBuilder.build() }.getOrNull()
+        if (summary.isNullOrBlank()) return false to (
             "暂无手环数据。提示用户：需要手机上装 Gadgetbridge 并绑定手环，" +
-                "在它的设置里开启自动导出，再到本 App「设置 → 手环健康」选一次导出目录。"
+                "在它的设置里开启自动导出，再到本 App「主页工具 → 健康同步」选一次导出目录。"
             )
-        return true to formatHealth(snapshot)
+        return true to summary
     }
 
     /** 记碎碎念：走 postHerDiary（失败自动入离线队列，联网后补传服务端）。 */
@@ -227,26 +225,6 @@ class DirectTools @Inject constructor(
             // 断网：已入离线队列，联网后自动补传
             true to "已记在本地小本本（离线，联网后同步）。"
         }
-    }
-
-    private fun formatHealth(s: com.scheduleplan.data.health.GbHealthSnapshot): String = buildString {
-        val date = LocalDate.ofEpochDay(s.dataDay)
-        append("手环数据（${date.monthValue} 月 ${date.dayOfMonth} 日）：")
-        s.lastNightSleep?.let { sleep ->
-            val zone = ZoneId.systemDefault()
-            val start = java.time.Instant.ofEpochMilli(sleep.startTs).atZone(zone)
-                .format(DateTimeFormatter.ofPattern("HH:mm"))
-            val end = java.time.Instant.ofEpochMilli(sleep.endTs).atZone(zone)
-                .format(DateTimeFormatter.ofPattern("HH:mm"))
-            append("\n- 最近睡眠：$start 入睡 $end 醒，共 ${sleep.totalMin / 60}小时${sleep.totalMin % 60}分")
-            append("（深睡 ${sleep.deepMin} 分 / 浅睡 ${sleep.lightMin} 分 / REM ${sleep.remMin} 分）")
-        }
-        if (s.steps > 0) append("\n- 步数：${s.steps}")
-        s.hrResting?.let { append("\n- 静息心率：$it") }
-        s.hrAvg?.let { append("\n- 平均心率：$it") }
-        s.hrMax?.let { append("\n- 最高心率：$it") }
-        s.spo2?.let { append("\n- 血氧：$it%") }
-        s.stress?.let { append("\n- 压力指数：$it") }
     }
 
     private fun parseArgs(argsJson: String): Map<String, Any?> {

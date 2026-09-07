@@ -62,7 +62,8 @@ data class GbActivitySample(
     val timestampMs: Long,
     val heartRate: Int? = null,
     val spo2: Int? = null,
-    val stress: Int? = null
+    val stress: Int? = null,
+    val steps: Int? = null
 )
 
 /** 从 Gadgetbridge 导出库解析出的一次健康快照。 */
@@ -291,7 +292,7 @@ class GadgetbridgeImporter @Inject constructor(
                     val a = summary.getOrPut(day.toEpochDay()) { DayAcc() }
                     c.getInt(1).takeIf { it > 0 }?.let { a.steps = maxOf(a.steps, it) }
                     intOrNull(c, 2)?.let { a.calories = maxOf(a.calories ?: 0, it) }
-                    intOrNull(c, 3)?.let { a.hrResting = it }
+                    validRestingHeartRate(intOrNull(c, 3))?.let { a.hrResting = it }
                     intOrNull(c, 4)?.takeIf { it > a.hrMax }?.let { a.hrMax = it }
                     intOrNull(c, 5)?.let { a.hrAvgSum += it; a.hrAvgCount++ }
                     intOrNull(c, 6)?.takeIf { it in 50..100 }?.let { a.spo2Sum += it; a.spo2Count++ }
@@ -415,13 +416,10 @@ class GadgetbridgeImporter @Inject constructor(
             }.getOrNull()?.use { c ->
                 buildList {
                     while (c.moveToNext()) {
-                        val ts = normalizeMs(c.getLong(0))
-                        val hr = intOrNull(c, 1)?.takeIf { it > 0 }
-                        val spo2 = intOrNull(c, 2)?.takeIf { it in 50..100 }
-                        val stress = intOrNull(c, 3)?.takeIf { it in 0..100 }
-                        if (hr != null || spo2 != null || stress != null) {
-                            add(GbActivitySample(ts, hr, spo2, stress))
-                        }
+                        add(activityReading(
+                            timestampMs = normalizeMs(c.getLong(0)),
+                            heartRate = intOrNull(c, 1), spo2 = intOrNull(c, 2), stress = intOrNull(c, 3)
+                        ))
                     }
                 }
             } ?: emptyList()
@@ -453,132 +451,52 @@ class GadgetbridgeImporter @Inject constructor(
     /** 小米系：汇总表 + 明细表 + 睡眠表。 */
     private fun parseXiaomi(db: SQLiteDatabase): GbHealthSnapshot {
         val zone = ZoneId.systemDefault()
-        val todayStartMs = LocalDate.now().atStartOfDay(zone).toInstant().toEpochMilli()
-
-        // 汇总表今天优先：不能以步数作为整行有效性的唯一条件。Watch 6 当天同步早期
-        // 常出现 STEPS=NULL、但 HR_AVG/STRESS_AVG 已有值；若整行跳过会把健康页卡在昨天。
-        var steps = 0
-        var calories: Int? = null
-        var hrResting: Int? = null
-        var hrAvg: Int? = null
-        var hrMax: Int? = null
-        var spo2: Int? = null
-        var stress: Int? = null
-        var dataDay = LocalDate.now().toEpochDay()
-        data class SummaryRow(
-            val day: LocalDate,
-            val steps: Int?,
-            val calories: Int?,
-            val hrResting: Int?,
-            val hrMax: Int?,
-            val hrAvg: Int?,
-            val spo2: Int?,
-            val stress: Int?
-        ) {
-            val hasUsableValue: Boolean
-                get() = listOfNotNull(steps, calories, hrResting, hrMax, hrAvg, spo2, stress).isNotEmpty()
-        }
-        var todaySummary: SummaryRow? = null
-        var previousSummary: SummaryRow? = null
+        val today = LocalDate.now(zone)
+        val windowStartMs = today.minusDays(2).atStartOfDay(zone).toInstant().toEpochMilli()
+        val summaries = mutableListOf<GbHealthSnapshot>()
         runCatching {
             db.query(
                 "XIAOMI_DAILY_SUMMARY_SAMPLE",
                 arrayOf("TIMESTAMP", "STEPS", "CALORIES", "HR_RESTING", "HR_MAX", "HR_AVG", "SPO2_AVG", "STRESS_AVG"),
-                "TIMESTAMP >= ?",
-                arrayOf((todayStartMs - 2 * DAY_MS).toString()),
+                "TIMESTAMP >= ?", arrayOf(windowStartMs.toString()),
                 null, null, "TIMESTAMP DESC"
             )
         }.getOrNull()?.use { c ->
             while (c.moveToNext()) {
-                val ts = normalizeMs(c.getLong(0))
-                val day = Instant.ofEpochMilli(ts).atZone(zone).toLocalDate()
-                val row = SummaryRow(
-                    day = day,
-                    steps = intOrNull(c, 1)?.takeIf { it > 0 },
-                    calories = intOrNull(c, 2),
-                    hrResting = intOrNull(c, 3),
+                summaries.add(GbHealthSnapshot(
+                    dataDay = Instant.ofEpochMilli(normalizeMs(c.getLong(0))).atZone(zone).toLocalDate().toEpochDay(),
+                    steps = intOrNull(c, 1)?.takeIf { it > 0 } ?: 0,
+                    calories = intOrNull(c, 2)?.takeIf { it >= 0 },
+                    hrResting = validRestingHeartRate(intOrNull(c, 3)),
                     hrMax = intOrNull(c, 4)?.takeIf { it > 0 },
                     hrAvg = intOrNull(c, 5)?.takeIf { it > 0 },
                     spo2 = intOrNull(c, 6)?.takeIf { it in 50..100 },
                     stress = intOrNull(c, 7)?.takeIf { it in 0..100 }
-                )
-                if (day == LocalDate.now() && row.hasUsableValue) {
-                    todaySummary = row
-                    break
-                }
-                if (previousSummary == null && row.hasUsableValue) {
-                    previousSummary = row
-                }
+                ))
             }
         }
-        // 当天行只要任一指标可用就整体优先；没有当天记录才完整回退最近一天。
-        val summary = todaySummary ?: previousSummary
-        if (summary != null) {
-            steps = summary.steps ?: 0
-            calories = summary.calories
-            hrResting = summary.hrResting
-            hrMax = summary.hrMax
-            hrAvg = summary.hrAvg
-            spo2 = summary.spo2
-            stress = summary.stress
-            dataDay = summary.day.toEpochDay()
-        }
-
-        // 明细表兜底补步数/心率，并在汇总表没给出血氧/压力时用最新瞬时值补
+        val activity = mutableListOf<GbActivitySample>()
         runCatching {
             db.query(
                 "XIAOMI_ACTIVITY_SAMPLE",
                 arrayOf("TIMESTAMP", "HEART_RATE", "STEPS", "SPO2", "STRESS"),
-                "TIMESTAMP >= ?",
-                arrayOf(((todayStartMs - 2 * DAY_MS) / 1000).toString()),
+                "TIMESTAMP >= ?", arrayOf((windowStartMs / 1000).toString()),
                 null, null, "TIMESTAMP DESC"
             )
         }.getOrNull()?.use { c ->
-            var fallbackSteps = 0
-            var fallbackHrSum = 0L
-            var fallbackHrCount = 0
-            var fallbackHrMax = 0
             while (c.moveToNext()) {
-                val ts = normalizeMs(c.getLong(0))
-                if (ts >= todayStartMs) {
-                    val s = c.getInt(2)
-                    if (s > fallbackSteps) fallbackSteps = s
-                    val hr = intOrNull(c, 1)
-                    if (hr != null && hr > 0) {
-                        fallbackHrSum += hr
-                        fallbackHrCount++
-                        if (hr > fallbackHrMax) fallbackHrMax = hr
-                    }
-                }
-                if (spo2 == null) spo2 = intOrNull(c, 3)?.takeIf { it in 50..100 }
-                // 压力瞬时值 0 表示未测量，不能当有效值放行（见排障 4.37）
-                if (stress == null) stress = intOrNull(c, 4)?.takeIf { it in 1..100 }
-            }
-            if (steps == 0 && fallbackSteps > 0) {
-                steps = fallbackSteps
-                dataDay = LocalDate.now().toEpochDay()
-            }
-            if (hrAvg == null && fallbackHrCount > 0) {
-                hrAvg = (fallbackHrSum / fallbackHrCount).toInt()
-                hrMax = fallbackHrMax
-                dataDay = LocalDate.now().toEpochDay()
+                activity.add(activityReading(
+                    timestampMs = normalizeMs(c.getLong(0)),
+                    heartRate = intOrNull(c, 1), steps = intOrNull(c, 2),
+                    spo2 = intOrNull(c, 3), stress = intOrNull(c, 4)
+                ))
             }
         }
-
-        return GbHealthSnapshot(
-            steps = steps,
-            calories = calories,
-            hrResting = hrResting,
-            hrAvg = hrAvg,
-            hrMax = hrMax,
-            spo2 = spo2,
-            stress = stress,
+        return assembleDailySnapshot(summaries, activity, today, zone).copy(
             lastNightSleep = readLastSleep(db),
-            dataDay = dataDay,
             updatedAt = System.currentTimeMillis()
         )
     }
-
     /** 最近一段夜间睡眠：仅在最近 24 小时窗口内取时长最长的一段。
      *  不能按 IS_AWAKE 过滤——红米 Watch 6 上夜间主睡眠段重同步后也会带 IS_AWAKE=1
      *  （曾据此误判为小睡导致睡眠数据消失，见排障 4.36）；时长 ≤0 的退化段跳过。 */

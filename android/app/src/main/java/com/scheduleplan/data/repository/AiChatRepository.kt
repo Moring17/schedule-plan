@@ -1,6 +1,7 @@
 package com.scheduleplan.data.repository
 
 import androidx.room.withTransaction
+import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.ai.MessageTimeStamp
 import com.scheduleplan.data.health.HealthContextBuilder
 import com.scheduleplan.data.local.AppDatabase
@@ -44,6 +45,7 @@ class AiChatRepository @Inject constructor(
      */
     suspend fun loadRecent(sessionId: String = SESSION_ID, limit: Int = 50): List<AiMessageEntity> {
         val localBefore = aiMessageDao.getRecent(sessionId, 300).reversed()
+        if (!BuildConfig.BACKEND_ENABLED) return localBefore.takeLast(limit)
         val unuploaded = aiMessageDao.getUnuploaded(sessionId)
         return try {
             if (unuploaded.isNotEmpty()) {
@@ -79,6 +81,7 @@ class AiChatRepository @Inject constructor(
 
     /** 后端可达时调用：把未上传的离线直连消息整段补录并确认服务端回显。 */
     suspend fun flushChatHistory(sessionId: String = SESSION_ID): Boolean {
+        if (!BuildConfig.BACKEND_ENABLED) return false
         val unuploaded = aiMessageDao.getUnuploaded(sessionId)
         if (unuploaded.isEmpty()) return true
         val ok = tryImportHistory(sessionId, unuploaded)

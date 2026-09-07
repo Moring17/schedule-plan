@@ -1,6 +1,7 @@
 package com.scheduleplan.data.prefs
 
 import android.content.Context
+import com.scheduleplan.BuildConfig
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -43,7 +44,7 @@ enum class AiProvider(
 
 /** 模型路由与手机直连设置；每个供应商独立保存 Key、模型和接口地址。 */
 data class AiDirectSettings(
-    val routeMode: AiRouteMode = AiRouteMode.BACKEND,
+    val routeMode: AiRouteMode = if (BuildConfig.BACKEND_ENABLED) AiRouteMode.BACKEND else AiRouteMode.DIRECT,
     val provider: AiProvider = AiProvider.DEEPSEEK,
     val apiKey: String = "",
     val model: String = AiProvider.DEEPSEEK.defaultModel,
@@ -71,10 +72,14 @@ class AiDirectPreferences @Inject constructor(
             val provider = AiProvider.fromStored(prefs[KEY_PROVIDER])
             val legacyEnabled = prefs[KEY_ENABLED] ?: false
             AiDirectSettings(
-                routeMode = AiRouteMode.fromStored(
-                    prefs[KEY_ROUTE_MODE] ?: if (legacyEnabled) AiRouteMode.AUTO.storedValue
-                    else AiRouteMode.BACKEND.storedValue
-                ),
+                routeMode = if (!BuildConfig.BACKEND_ENABLED) {
+                    AiRouteMode.DIRECT
+                } else {
+                    AiRouteMode.fromStored(
+                        prefs[KEY_ROUTE_MODE] ?: if (legacyEnabled) AiRouteMode.AUTO.storedValue
+                        else AiRouteMode.BACKEND.storedValue
+                    )
+                },
                 provider = provider,
                 apiKey = secureApiKeyStore.read(provider.storedValue).orEmpty(),
                 model = prefs[modelKey(provider)]?.takeIf { it.isNotBlank() } ?: provider.defaultModel,
@@ -84,7 +89,8 @@ class AiDirectPreferences @Inject constructor(
 
     suspend fun setRouteMode(mode: AiRouteMode) {
         context.aiDirectDataStore.edit {
-            it[KEY_ROUTE_MODE] = mode.storedValue
+            it[KEY_ROUTE_MODE] = if (BuildConfig.BACKEND_ENABLED) mode.storedValue
+            else AiRouteMode.DIRECT.storedValue
             it.remove(KEY_ENABLED)
         }
     }

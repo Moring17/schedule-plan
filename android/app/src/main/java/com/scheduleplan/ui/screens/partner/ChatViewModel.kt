@@ -2,6 +2,7 @@ package com.scheduleplan.ui.screens.partner
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.ai.OfflinePromptBuilder
 import com.scheduleplan.data.prefs.AiDirectSettings
 import com.scheduleplan.data.prefs.AiRouteMode
@@ -85,6 +86,7 @@ class ChatViewModel @Inject constructor(
     private var lastBackendUp = false
 
     private suspend fun probeBackend(): Boolean {
+        if (!BuildConfig.BACKEND_ENABLED) return false
         val now = System.currentTimeMillis()
         if (now - lastProbeAt < 15_000L) return lastBackendUp
         val up = runCatching {
@@ -139,7 +141,7 @@ class ChatViewModel @Inject constructor(
     }
 
     /** 按模型页路由选择后端在线、手机直连或自动降级。 */
-    private suspend fun shouldGoDirect(): Boolean = when (directSettings.routeMode) {
+    private suspend fun shouldGoDirect(): Boolean = if (!BuildConfig.BACKEND_ENABLED) true else when (directSettings.routeMode) {
         AiRouteMode.BACKEND -> false
         AiRouteMode.DIRECT -> true
         AiRouteMode.AUTO -> directSettings.usable && !probeBackend()

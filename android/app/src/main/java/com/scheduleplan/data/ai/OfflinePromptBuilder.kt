@@ -1,6 +1,7 @@
 package com.scheduleplan.data.ai
 
 import android.content.Context
+import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.health.GbHealthPreferences
 import com.scheduleplan.data.health.GbHealthSnapshot
 import com.scheduleplan.data.health.HealthContextBuilder
@@ -35,7 +36,15 @@ object OfflinePromptRenderer {
 
     private val HM = DateTimeFormatter.ofPattern("HH:mm")
 
-    private fun offlineNotice(today: String): String =
+    private fun offlineNotice(today: String, reviewMode: Boolean): String =
+        if (reviewMode) {
+            "\n\n## 体验版本地模式\n" +
+                "- 只根据当前对话和 App 提供的本机数据回答，不假设用户的姓名、性别、关系或经历。\n" +
+                "- 可用工具：list_plans、create_plan、complete_plan、update_plan_time、get_health、note_trivia。\n" +
+                "- 后端、日历、心情、日记、悄悄话、长期记忆和心跳工具未启用；不可用时直接说明。\n" +
+                "- 所有内容仅保存在本机，不承诺稍后同步。\n" +
+                "- 今天日期：$today。用户说「明天/后天」时据此换算日期。"
+        } else
         "\n\n## 离线模式\n" +
             "- 你只有六个工具可用：list_plans（查今明计划）、create_plan（记计划，用户提到时间就必须填 start_time）、complete_plan（完成计划）、update_plan_time（改时间）、get_health（查手环健康数据）、note_trivia（把用户随口说的小事记进小本本/碎碎念）。\n" +
             "- 其余工具都不可用：日历、心情、日记、悄悄话、记忆、心跳等操作现在做不了，用户要记就请他稍后再说，如实说明。\n" +
@@ -53,12 +62,13 @@ object OfflinePromptRenderer {
         health: GbHealthSnapshot?,
         today: String,
         now: String = "",
-        healthSummary: String? = null
+        healthSummary: String? = null,
+        reviewMode: Boolean = false
     ): String = buildString {
         append(persona.trim())
         append("\n\n")
         append(rules.trim())
-        append(offlineNotice(today))
+        append(offlineNotice(today, reviewMode))
 
         profile?.let { p ->
             val lines = listOfNotNull(
@@ -69,7 +79,10 @@ object OfflinePromptRenderer {
                 p.notes.takeIf { it.isNotBlank() }?.let { "其他：$it" }
             )
             if (lines.isNotEmpty()) {
-                append("\n\n【关于你】（他主动写下的，用来熟悉他，不要质疑或纠正）\n")
+                append(
+                    if (reviewMode) "\n\n【关于用户】（由用户主动填写，只作为对话背景）\n"
+                    else "\n\n【关于你】（他主动写下的，用来熟悉他，不要质疑或纠正）\n"
+                )
                 append(lines.joinToString("\n"))
             }
         }
@@ -86,7 +99,10 @@ object OfflinePromptRenderer {
         if (plans.isNotEmpty()) {
             append("\n\n【计划】今天与明天（$today）：\n")
             append(plans.joinToString("\n") { line ->
-                val overdue = if (line.overdue) "（已过点，他自己知道，别催）" else ""
+                val overdue = if (line.overdue) {
+                    if (reviewMode) "（已过点，用户已经知道，不要催促）"
+                    else "（已过点，他自己知道，别催）"
+                } else ""
                 "- ${line.time} ${line.title}（${line.status}）$overdue"
             })
             // 重复提醒压制：计划块每次直连都注入，不抑制则 AI 每轮都提"该做了"
@@ -99,14 +115,17 @@ object OfflinePromptRenderer {
         }
 
         if (hers.isNotEmpty()) {
-            append("\n\n【碎碎念】（他在本子里随手记的小事，你可以自然地提起，但别刻意复述整段）\n")
+            append(
+                if (reviewMode) "\n\n【碎碎念】（用户在本机记录的内容，可以自然引用但不要逐段复述）\n"
+                else "\n\n【碎碎念】（他在本子里随手记的小事，你可以自然地提起，但别刻意复述整段）\n"
+            )
             append(hers.takeLast(8).joinToString("\n") { "- ${it.text}" })
         }
 
         if (!healthSummary.isNullOrBlank()) {
             append("\n\n").append(healthSummary)
         } else {
-            renderHealth(health)
+            renderHealth(health, reviewMode)
         }
         // 当前时间锚点放末尾（离线前缀缓存同理：小时不变前缀稳定）
         if (now.isNotBlank()) {
@@ -115,11 +134,14 @@ object OfflinePromptRenderer {
     }
 
     /** 手环健康段：数据旧于 3 天就不注入，免得模型把过期数据当现状。 */
-    private fun StringBuilder.renderHealth(health: GbHealthSnapshot?) {
+    private fun StringBuilder.renderHealth(health: GbHealthSnapshot?, reviewMode: Boolean) {
         if (health == null) return
         val ageDays = LocalDate.now().toEpochDay() - health.dataDay
         if (ageDays > 2) return
-        append("\n\n【健康】（来自他的手环，数据日期 ${health.dataDateText()}）\n")
+        append(
+            if (reviewMode) "\n\n【健康】（来自本机健康数据，数据日期 ${health.dataDateText()}）\n"
+            else "\n\n【健康】（来自他的手环，数据日期 ${health.dataDateText()}）\n"
+        )
         health.lastNightSleep?.let { s ->
             val zone = ZoneId.systemDefault()
             val start = Instant.ofEpochMilli(s.startTs).atZone(zone)
@@ -164,7 +186,8 @@ class OfflinePromptBuilder @Inject constructor(
         val persona = (runCatching { aiFeaturesRepository.getPersona(allowFetch = false) }
             .getOrNull()?.takeIf { it.isNotBlank() }
             ?: readAsset("ai/persona.md"))
-            .replace("{{user}}", "他").replace("{{char}}", "小棠")
+            .replace("{{user}}", BuildConfig.DEFAULT_USER_REFERENCE)
+            .replace("{{char}}", BuildConfig.DEFAULT_AI_NAME)
         val rules = readAsset("ai/rules.md")
         val profile = runCatching { aiFeaturesRepository.getUserProfile(allowFetch = false) }.getOrNull()
         val memories = runCatching { aiFeaturesRepository.getMemories(allowFetch = false) }.getOrDefault(emptyList())
@@ -189,7 +212,8 @@ class OfflinePromptBuilder @Inject constructor(
             health = health,
             today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM-dd")),
             now = now,
-            healthSummary = healthSummary
+            healthSummary = healthSummary,
+            reviewMode = BuildConfig.REVIEW_BUILD
         )
     }
 

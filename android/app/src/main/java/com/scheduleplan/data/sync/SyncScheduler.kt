@@ -1,6 +1,7 @@
 package com.scheduleplan.data.sync
 
 import android.content.Context
+import com.scheduleplan.BuildConfig
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
@@ -21,6 +22,7 @@ class SyncScheduler @Inject constructor(
 ) {
 
     fun schedulePeriodicSync() {
+        if (!BuildConfig.BACKEND_ENABLED) return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
@@ -76,6 +78,7 @@ class SyncScheduler @Inject constructor(
 
     /** 离线改动补推：有积压时挂一个带网络约束的一次性同步，网络恢复立刻跑。 */
     fun requestSyncOnce() {
+        if (!BuildConfig.BACKEND_ENABLED) return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()

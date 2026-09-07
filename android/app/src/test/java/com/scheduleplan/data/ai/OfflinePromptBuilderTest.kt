@@ -140,6 +140,35 @@ class OfflinePromptBuilderTest {
         )
         assertFalse(prompt2.contains("【健康】"))
     }
+
+    @Test
+    fun `review mode uses generic local-only context`() {
+        val health = GbHealthSnapshot(
+            steps = 100,
+            dataDay = java.time.LocalDate.now().toEpochDay(),
+            updatedAt = 0L
+        )
+        val prompt = OfflinePromptRenderer.render(
+            persona = "",
+            rules = "# 通用行为配置",
+            profile = UserProfileData(nickname = "测试者"),
+            memories = emptyList(),
+            whispers = emptyList(),
+            hers = listOf(HerDiaryItem(id = 1, text = "本机记录")),
+            plans = listOf(PlanLine(time = "09-07 08:00", title = "测试计划", status = "待开始", overdue = true)),
+            health = health,
+            today = "09-07",
+            reviewMode = true
+        )
+
+        assertTrue(prompt.contains("体验版本地模式"))
+        assertTrue(prompt.contains("【关于用户】"))
+        assertTrue(prompt.contains("来自本机健康数据"))
+        assertTrue(prompt.contains("所有内容仅保存在本机"))
+        assertFalse(prompt.contains("联网后同步"))
+        assertFalse(prompt.contains("来自他的手环"))
+        assertFalse(prompt.contains("他自己知道"))
+    }
 }
 
 class OfflinePromptTimeTest {

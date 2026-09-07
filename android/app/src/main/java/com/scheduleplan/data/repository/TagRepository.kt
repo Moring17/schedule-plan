@@ -1,5 +1,7 @@
 package com.scheduleplan.data.repository
 
+import com.scheduleplan.BuildConfig
+
 import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.TagDao
 import com.scheduleplan.data.local.entity.PendingSyncEntity
@@ -30,8 +32,10 @@ class TagRepository @Inject constructor(
             sortOrder = tag.sortOrder
         )
         val localId = tagDao.insertTag(entity)
-        enqueueTagSync("create", localId, null)
-        planRepository.pushPendingChanges()
+        if (BuildConfig.BACKEND_ENABLED) {
+            enqueueTagSync("create", localId, null)
+            planRepository.pushPendingChanges()
+        }
         return localId
     }
 
@@ -46,8 +50,10 @@ class TagRepository @Inject constructor(
             serverId = existing?.serverId
         )
         tagDao.updateTag(entity)
-        enqueueTagSync("update", tag.id, existing?.serverId)
-        planRepository.pushPendingChanges()
+        if (BuildConfig.BACKEND_ENABLED) {
+            enqueueTagSync("update", tag.id, existing?.serverId)
+            planRepository.pushPendingChanges()
+        }
     }
 
     suspend fun deleteTag(tag: Tag) {
@@ -61,8 +67,10 @@ class TagRepository @Inject constructor(
         // 先清理本地计划-标签关联，避免残留
         tagDao.deleteCrossRefsByTagId(tag.id)
         tagDao.deleteTag(entity)
-        enqueueTagSync("delete", tag.id, existing?.serverId)
-        planRepository.pushPendingChanges()
+        if (BuildConfig.BACKEND_ENABLED) {
+            enqueueTagSync("delete", tag.id, existing?.serverId)
+            planRepository.pushPendingChanges()
+        }
     }
 
     private suspend fun enqueueTagSync(action: String, tagId: Long, serverId: Long?) {

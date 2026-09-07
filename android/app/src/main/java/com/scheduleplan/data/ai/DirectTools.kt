@@ -1,6 +1,7 @@
 package com.scheduleplan.data.ai
 
 import com.google.gson.JsonParser
+import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.health.GadgetbridgeImporter
 import com.scheduleplan.data.health.HealthContextBuilder
 import com.scheduleplan.data.repository.AiFeaturesRepository
@@ -223,7 +224,11 @@ class DirectTools @Inject constructor(
             true to "已记在小本本上。"
         } else {
             // 断网：已入离线队列，联网后自动补传
-            true to "已记在本地小本本（离线，联网后同步）。"
+            true to if (BuildConfig.BACKEND_ENABLED) {
+                "已记在本地小本本（离线，联网后同步）。"
+            } else {
+                "已记在本地小本本，仅保存在这台设备上。"
+            }
         }
     }
 

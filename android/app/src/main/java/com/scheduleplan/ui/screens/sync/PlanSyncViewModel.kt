@@ -2,6 +2,7 @@ package com.scheduleplan.ui.screens.sync
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.repository.PlanRepository
 import com.scheduleplan.data.sync.SyncState
 import com.scheduleplan.data.sync.SyncStatus
@@ -54,7 +55,11 @@ class PlanSyncViewModel @Inject constructor(
                 it.copy(
                     syncing = false,
                     syncState = repository.getSyncState(),
-                    message = if (result.success) "同步完成" else "无法连接服务器，待补推计划已保留"
+                    message = when {
+                        !BuildConfig.BACKEND_ENABLED -> "体验版仅使用本机数据，无需同步"
+                        result.success -> "同步完成"
+                        else -> "无法连接服务器，待补推计划已保留"
+                    }
                 )
             }
         }

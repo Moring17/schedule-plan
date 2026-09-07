@@ -77,6 +77,14 @@ $env:GRADLE_USER_HOME = 'C:\Users\32347\.gradle'
 
 APK 输出：`android/app/build/outputs/apk/debug/app-debug.apk`。
 
+用于外部体验测试的独立构建：
+
+```powershell
+.\gradlew.bat :app:assembleReview
+```
+
+Review APK 输出到 `android/app/build/outputs/apk/review/app-review.apk`。它使用 `com.scheduleplan.review` 独立包名，不连接计划后端、不内置 API Key，数据只保存在测试设备本机；正式 `debug/release` 构建保持原配置。
+
 ### 局域网配置
 
 真机与电脑同一 WiFi，在 `android/local.properties` 配置后端地址（换网络后需确认电脑 IP）：

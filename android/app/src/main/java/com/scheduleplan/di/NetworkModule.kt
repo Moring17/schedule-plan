@@ -9,6 +9,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import java.io.IOException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -25,6 +26,12 @@ object NetworkModule {
     @Singleton
     fun provideOkHttpClient(): OkHttpClient =
         OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (!BuildConfig.BACKEND_ENABLED) {
+                    throw IOException("体验版未配置后端")
+                }
+                chain.proceed(chain.request())
+            }
             .addInterceptor(
                 HttpLoggingInterceptor().apply {
                     // BODY 级会把整个 SSE 响应体逐块记录，直连/流式被明显拖慢——降为 BASIC

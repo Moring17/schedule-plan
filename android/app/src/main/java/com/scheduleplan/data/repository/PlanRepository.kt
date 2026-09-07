@@ -1,5 +1,7 @@
 package com.scheduleplan.data.repository
 
+import com.scheduleplan.BuildConfig
+
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
@@ -88,8 +90,10 @@ class PlanRepository @Inject constructor(
                 tagDao.insertCrossRef(PlanTagCrossRef(planId = planId, tagId = tag.id))
             }
         }
-        enqueuePlanSync("create", planId)
-        pushPendingChanges()
+        if (BuildConfig.BACKEND_ENABLED) {
+            enqueuePlanSync("create", planId)
+            pushPendingChanges()
+        }
         return planId
     }
 
@@ -118,8 +122,10 @@ class PlanRepository @Inject constructor(
                 tagDao.insertCrossRef(PlanTagCrossRef(planId = plan.id, tagId = tag.id))
             }
         }
-        enqueuePlanSync("update", plan.id)
-        pushPendingChanges()
+        if (BuildConfig.BACKEND_ENABLED) {
+            enqueuePlanSync("update", plan.id)
+            pushPendingChanges()
+        }
     }
 
     suspend fun deletePlan(id: Long) {
@@ -128,8 +134,10 @@ class PlanRepository @Inject constructor(
         tagDao.deleteCrossRefsByPlanId(id)
         // 先入队（携带 serverId）并推送删除，再本地硬删；
         // 离线时 pending 保留 serverId，联网后仍可补推后端删除
-        enqueuePlanSync("delete", id, existing.serverId)
-        pushPendingChanges()
+        if (BuildConfig.BACKEND_ENABLED) {
+            enqueuePlanSync("delete", id, existing.serverId)
+            pushPendingChanges()
+        }
         planDao.hardDeletePlan(existing)
     }
 
@@ -143,8 +151,10 @@ class PlanRepository @Inject constructor(
                 updatedAt = System.currentTimeMillis()
             )
         )
-        enqueuePlanSync("update", id)
-        pushPendingChanges()
+        if (BuildConfig.BACKEND_ENABLED) {
+            enqueuePlanSync("update", id)
+            pushPendingChanges()
+        }
     }
 
     /**
@@ -152,6 +162,16 @@ class PlanRepository @Inject constructor(
      * 本地已同步行按 server_id 更新，未同步的离线数据保留。
      */
     suspend fun syncFromServer(): SyncResult = syncMutex.withLock {
+        if (!BuildConfig.BACKEND_ENABLED) {
+            syncMetadataDao.upsert(
+                SyncMetadataEntity(
+                    lastSyncAt = null,
+                    status = SyncStatus.OFFLINE.name,
+                    message = "体验版仅使用本机数据"
+                )
+            )
+            return@withLock SyncResult(success = true, message = "体验版仅使用本机数据")
+        }
         try {
             pushPendingChanges()
             val planResponse = apiService.getPlans(page = 1, pageSize = 100)

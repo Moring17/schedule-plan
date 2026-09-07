@@ -66,10 +66,15 @@ class ModelSettingsViewModel @Inject constructor(
                 }
             }
         }
-        checkBackend()
+        if (BuildConfig.BACKEND_ENABLED) {
+            checkBackend()
+        } else {
+            _uiState.update { it.copy(backendChecking = false) }
+        }
     }
 
     fun checkBackend() {
+        if (!BuildConfig.BACKEND_ENABLED) return
         viewModelScope.launch {
             _uiState.update { it.copy(backendChecking = true, error = null) }
             val healthy = repository.isBackendHealthy()
@@ -87,7 +92,9 @@ class ModelSettingsViewModel @Inject constructor(
     }
 
     fun setRouteMode(mode: AiRouteMode) {
-        viewModelScope.launch { preferences.setRouteMode(mode) }
+        viewModelScope.launch {
+            preferences.setRouteMode(if (BuildConfig.BACKEND_ENABLED) mode else AiRouteMode.DIRECT)
+        }
     }
 
     fun selectDirectProvider(provider: AiProvider) {

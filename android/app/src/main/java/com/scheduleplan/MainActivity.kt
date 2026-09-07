@@ -7,7 +7,13 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
@@ -49,6 +55,30 @@ class MainActivity : ComponentActivity() {
             SchedulePlanTheme(settings = themeSettings) {
                 val navController = rememberNavController()
                 NavGraph(navController = navController)
+                val reviewPrefs = remember {
+                    getSharedPreferences("review_notice", MODE_PRIVATE)
+                }
+                var showReviewNotice by remember {
+                    mutableStateOf(BuildConfig.REVIEW_BUILD && !reviewPrefs.getBoolean("shown", false))
+                }
+                if (showReviewNotice) {
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("体验测试版") },
+                        text = {
+                            Text(
+                                "此版本不连接计划后端，数据只保存在本机。" +
+                                    "AI 对话需要在模型页自行填写 API Key；卸载应用会删除本地数据。"
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                reviewPrefs.edit().putBoolean("shown", true).apply()
+                                showReviewNotice = false
+                            }) { Text("我知道了") }
+                        }
+                    )
+                }
             }
         }
     }
@@ -60,6 +90,7 @@ class MainActivity : ComponentActivity() {
 
     /** 拉取服务端新通知并弹本地通知（按 id 去重；后端睡眠恢复后打开 App 即补收便条）。 */
     private fun fetchNewAiNotifications() {
+        if (!BuildConfig.BACKEND_ENABLED) return
         val prefs = getSharedPreferences("ai_notifications", MODE_PRIVATE)
         val lastId = prefs.getLong("last_id", 0L)
         lifecycleScope.launch {

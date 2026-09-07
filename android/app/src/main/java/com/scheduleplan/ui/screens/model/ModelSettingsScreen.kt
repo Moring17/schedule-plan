@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.prefs.AiProvider
 import com.scheduleplan.data.prefs.AiRouteMode
 import com.scheduleplan.ui.screens.partner.CardSurface
@@ -52,11 +53,13 @@ fun ModelSettingsScreen(
                     ) {
                         Text("调用方式", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RouteChip("自动", direct.routeMode == AiRouteMode.AUTO) {
-                                viewModel.setRouteMode(AiRouteMode.AUTO)
-                            }
-                            RouteChip("后端在线", direct.routeMode == AiRouteMode.BACKEND) {
-                                viewModel.setRouteMode(AiRouteMode.BACKEND)
+                            if (BuildConfig.BACKEND_ENABLED) {
+                                RouteChip("自动", direct.routeMode == AiRouteMode.AUTO) {
+                                    viewModel.setRouteMode(AiRouteMode.AUTO)
+                                }
+                                RouteChip("后端在线", direct.routeMode == AiRouteMode.BACKEND) {
+                                    viewModel.setRouteMode(AiRouteMode.BACKEND)
+                                }
                             }
                             RouteChip("手机直连", direct.routeMode == AiRouteMode.DIRECT) {
                                 viewModel.setRouteMode(AiRouteMode.DIRECT)
@@ -71,7 +74,13 @@ fun ModelSettingsScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        PageHint("手机直连仍需要互联网；这里的“直连”表示后端离线时不依赖服务器。")
+                        PageHint(
+                            if (BuildConfig.BACKEND_ENABLED) {
+                                "手机直连仍需要互联网；这里的“直连”表示后端离线时不依赖服务器。"
+                            } else {
+                                "体验版不连接计划后端。AI 对话需要测试者自行填写 API Key，并通过 HTTPS 直连模型。"
+                            }
+                        )
                         state.error?.let {
                             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         }
@@ -79,7 +88,8 @@ fun ModelSettingsScreen(
                 }
             }
 
-            item { SectionTitle("后端在线模型") }
+            if (BuildConfig.BACKEND_ENABLED) {
+                item { SectionTitle("后端在线模型") }
             item {
                 CardSurface(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -135,6 +145,8 @@ fun ModelSettingsScreen(
                         PageHint("后端 Key 在服务器 backend/.env 中填写；模型页只能切换已配置的供应商，不会读取或返回服务器 Key。")
                     }
                 }
+            }
+
             }
 
             item { SectionTitle("手机直连模型") }

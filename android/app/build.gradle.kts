@@ -29,12 +29,28 @@ android {
             ?: providers.gradleProperty("apiBaseUrl").orNull
             ?: "http://10.0.2.2:8000/api/v1/"
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("boolean", "BACKEND_ENABLED", "true")
+        buildConfigField("boolean", "REVIEW_BUILD", "false")
+        buildConfigField("String", "DEFAULT_USER_REFERENCE", "\"他\"")
+        buildConfigField("String", "DEFAULT_AI_NAME", "\"小棠\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
 
     buildTypes {
+        create("review") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".review"
+            versionNameSuffix = "-review"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("debug")
+            buildConfigField("String", "API_BASE_URL", "\"https://backend.invalid/api/v1/\"")
+            buildConfigField("boolean", "BACKEND_ENABLED", "false")
+            buildConfigField("boolean", "REVIEW_BUILD", "true")
+            buildConfigField("String", "DEFAULT_USER_REFERENCE", "\"用户\"")
+            buildConfigField("String", "DEFAULT_AI_NAME", "\"AI 助手\"")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

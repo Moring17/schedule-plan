@@ -68,7 +68,8 @@ class MainActivity : ComponentActivity() {
                         text = {
                             Text(
                                 "此版本不连接计划后端，数据只保存在本机。" +
-                                    "AI 对话需要在模型页自行填写 API Key；卸载应用会删除本地数据。"
+                                    "AI 对话需要在模型页自行填写 API Key；启用后，聊天内容和相关本机上下文" +
+                                    "会发送给所选模型供应商。卸载应用会删除本地数据。"
                             )
                         },
                         confirmButton = {

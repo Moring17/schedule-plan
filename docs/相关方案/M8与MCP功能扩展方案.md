@@ -359,3 +359,99 @@ uv run mcp run server.py --transport streamable-http
 | M9-D | Claim 和 Thread 的最小闭环 | M9-A 稳定 |
 
 关键验收：日常健康与实时专注各自只有一个明确数据源；断连和 RR 不可用时能降级；计划结果不进入专注评分；AI 只看到白名单统计工具；App 无需理解 MCP 协议即可在现有对话中获得真实专注分析；记忆中的事实、偏好和 AI 推断能被用户区分、追溯和纠正。
+
+## M8 当前阶段三仓整合方案
+
+> 调研固定点：STM32 仓库固定在提交 [`303f4c0`](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/tree/303f4c070e2563632ab06e6eb1ea4d733556d396)；`hrv-analysis` 核对提交 [`4fd889a`](https://github.com/Aura-healthcare/hrv-analysis/tree/4fd889a33c4b78313af924c54ab326622c5a4561)；`XossHrmServer` 核对提交 [`845876c`](https://github.com/troyBORG/XossHrmServer/tree/845876c58a8ece60a4f8f7fa07f0cb536eb370fd)。以下先记录仓库事实，再给出对 M8 的推论，避免把参考实现写成已经验证的 X2 Pro 能力。
+
+### 1. STM32 压力指数原型：可复用事实
+
+- 输入不是 BPM 序列，而是从逐搏 PPI 得到的 13 个间期特征：有效间期数、平均心率、平均 PPI、SDNN、RMSSD、SDSD、pNN20、pNN50、PPI 变异系数、相邻差绝对值的中位数/P80/P95、相对中位 PPI 的异常占比。模型是经 `StandardScaler` 标准化后的、类别权重平衡的 Logistic Regression；均值、尺度、系数和截距都固化进 MCU。[训练脚本](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/scripts/train_stress_hrv_model.py) [模型参数](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/training_dataset/models/stress_hrv_model.json)
+- 训练源是 WESAD 腕部 BVP（64 Hz），先减中位数并做二阶 `0.5–5 Hz` 带通，再用 `find_peaks` 在正、负极性候选中择优；最小峰距 0.30 秒，prominence 至少为滤波信号标准差的 0.25 倍。仅保留 `300–2200 ms` 的峰间期。训练标签把 WESAD `stress` 当正类、`baseline` 当负类，默认也把 `amusement` 并入负类；40 秒窗口、10 秒步长、至少 28 个间期、主标签纯度至少 80%，并按受试者拆分训练/测试。[训练与窗口源码](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/scripts/train_stress_hrv_model.py)
+- 固件实时链路使用 MAX30102 的红光/红外 PPG，采样 100 Hz（10 ms），由固件自身峰值检测产生 PPI；无手指、原始手指判定失败、`finger_score < 4`、心率或血氧无效时不更新。PPI 首先经过 `300–2200 ms` 生理范围和相对当前 BPM 的自适应比例门：常规 `0.70–1.45`，低于 65 bpm 时 `0.58–1.65`，高于 115 bpm 时 `0.64–1.38`；累计至少 6 个候选后，拒绝比例超过 20% 的更新被丢弃。[固件质量门控](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/Core/Src/main.c#L4339-L4426)
+- 固件持有最多 80 个 PPI，取末尾覆盖至少 40 秒的数据；至少 28 个有效间期才计算。首次尝试更新间隔 10 秒，已有指数后的常规刷新为 30 秒。心率超过 120 bpm 时界面显示 `-- high HR`，而不是解释为心理压力。[窗口与显示源码](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/Core/Src/main.c#L1460-L1766) [高心率门控](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/Core/Src/main.c#L2650-L2670)
+- 输出先是 Logistic 概率，再用训练集中非压力/压力概率中位数 `0.0973/0.8678` 线性映射到指数锚点 `45/82`，加 5 分显示偏移并截断到 `1–99`；显示分段是 `1–29` 放松、`30–59` 正常、`60–79` 中等、`80–99` 偏高。`60` 也被训练报告当压力分类阈值，但这些数字属于该数据、窗口与校准方式，不是通用生理阈值。[模型参数及验证](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/training_dataset/models/stress_hrv_model.json)
+- 按受试者隔离的测试集共 842 个窗口，仓库记录 accuracy `0.7411`、precision `0.5498`、recall `0.9275`、specificity `0.6569`、AUC `0.9157`；以指数 60 判断时有 199 个假阳性、19 个假阴性。仓库的本地 MAX30102 数据只作为无压力真值的 smoke test，不能证明模型在新设备或真实使用场景下的压力准确度。[验证记录](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/training_dataset/models/stress_hrv_model.json)
+- 模型训练只使用间期特征，没有使用 PPG 波形形态、EDA、呼吸或温度；但从传感器到可用 PPI 的前半段仍与 MAX30102 的光学接触、采样率、峰值检测、手指/血氧质量判断紧密耦合。仓库自身也把功能称为“基于 PPG HRV 的压力指数原型”，不是心理疾病诊断或情绪识别。[项目边界说明](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/README.md)
+- 仓库根许可证为 MIT，可在保留版权和许可声明的前提下复用或改写源码。[MIT 许可证](https://github.com/BruceKe365/STM32F411-PPG-Pulse-Monitor/blob/303f4c070e2563632ab06e6eb1ea4d733556d396/LICENSE)
+
+### 2. `hrv-analysis`：算法校验工具箱边界
+
+- 该库输入已是 RR/NN 间期，不负责 XOSS BLE 连接，也不输出压力分类。预处理先把默认 `300–2000 ms` 范围外的 RR 置为 NaN，可选择 Malik、Kamath、Karlsson、Acar 或自定义规则移除异位搏动，再做插值；README 明确提醒清洗方法可能显著影响最终特征。[预处理源码](https://github.com/Aura-healthcare/hrv-analysis/blob/4fd889a33c4b78313af924c54ab326622c5a4561/hrvanalysis/preprocessing.py) [README](https://github.com/Aura-healthcare/hrv-analysis/blob/4fd889a33c4b78313af924c54ab326622c5a4561/README.md)
+- 它提供 RMSSD、样本 SDNN（`ddof=1`）、SDSD、pNN20/pNN50、平均心率等时域特征，也提供频域、几何和非线性特征。源码说明部分时域特征被用于 1–5 分钟短记录；库本身没有替 M8 证明 40 秒或 60 秒窗口下每种特征都稳定，也没有给出跨设备压力阈值。[时域特征源码](https://github.com/Aura-healthcare/hrv-analysis/blob/4fd889a33c4b78313af924c54ab326622c5a4561/hrvanalysis/extract_features.py#L34-L149)
+- 库带有 `is_valid_sample` 辅助判断，其默认规则要求被移除比例不超过 4% 且至少 240 个 NN 间期；这和 M8 计划中的短窗口不是同一口径，不能照搬。M8 应明确自己的覆盖率、拒绝率、连续缺失和最少间期门槛，并通过真实 XOSS 数据校准。[有效样本函数](https://github.com/Aura-healthcare/hrv-analysis/blob/4fd889a33c4b78313af924c54ab326622c5a4561/hrvanalysis/preprocessing.py#L349-L378)
+- 该仓库是 GPL-3.0。M8 不把该 Python 包或其源码打进 Android；只在开发阶段作为离线对照工具，Kotlin 端依据公开公式独立实现并用相同 RR 测试向量验证数值一致性，从而隔离运行时与分发许可风险。[GPL-3.0 许可证](https://github.com/Aura-healthcare/hrv-analysis/blob/4fd889a33c4b78313af924c54ab326622c5a4561/LICENSE)
+
+### 3. `XossHrmServer`：数据包与连接参考边界
+
+- 该仓库订阅标准 BLE Heart Rate Service `0x180D` 的 Heart Rate Measurement `0x2A37`，按 Flags bit 0 解析 8/16 位 BPM、bit 3 解析 Energy Expended、bit 4 解析零个或多个 RR；每个 RR 原始值按 `raw × 1000 / 1024` 转为毫秒。一个通知包中的多个 RR 会全部保留。[解析源码](https://github.com/troyBORG/XossHrmServer/blob/845876c58a8ece60a4f8f7fa07f0cb536eb370fd/Program.cs#L658-L694)
+- 连接层在默认 20 秒无心率通知时先停止并重新开启订阅；仍无数据再走重连。这个顺序可作为 Android 前台服务的恢复策略参考，但具体超时需真机验证，并应把“连接”“已订阅”“最后一包时间”“重订阅次数”“重连次数”做成可观测状态。[重订阅源码](https://github.com/troyBORG/XossHrmServer/blob/845876c58a8ece60a4f8f7fa07f0cb536eb370fd/Program.cs#L500-L527)
+- README 明确目标设备是 XOSS X1 或兼容 BLE HRM；示例 `/latest` 的 `rr` 还是空数组。它没有证明 XOSS X2 Pro 会发送 RR，因此对 M8-B 的作用是提供探针和解析参考，不能替代 X2 Pro 实物验证。[README 与空 RR 示例](https://github.com/troyBORG/XossHrmServer/blob/845876c58a8ece60a4f8f7fa07f0cb536eb370fd/README.md#L1-L24)
+- `HrMetrics` 在设备没有 RR 时会用 `60000 / BPM` 生成估算 RR；随后仅用“窗口内 RR 是否全部相等”推断是否为估算值。BPM 变化会令估算 RR 也变化，从而可能被当成真实 RR 并产出伪 RMSSD/SDNN；同时同包多个 RR 共用通知到达时间。M8 必须保留 `rrSource=DEVICE|ABSENT`，禁止从 BPM 合成 RR，且 RR 的逐搏时间轴应按间期反推或用序号保持顺序。[存在估算 RR 的指标源码](https://github.com/troyBORG/XossHrmServer/blob/845876c58a8ece60a4f8f7fa07f0cb536eb370fd/HrMetrics.cs#L42-L63) [估算值判定源码](https://github.com/troyBORG/XossHrmServer/blob/845876c58a8ece60a4f8f7fa07f0cb536eb370fd/HrMetrics.cs#L124-L151)
+- WebSocket 的心率广播只含 BPM、电量和设备名，RR 只存在于 `/latest` 与 CSV/内部队列；该桌面服务也监听 `0.0.0.0`，不是 Android 正式数据链路。仓库为 MIT，可参考解析和恢复流程并保留许可声明。[广播源码](https://github.com/troyBORG/XossHrmServer/blob/845876c58a8ece60a4f8f7fa07f0cb536eb370fd/Program.cs#L468-L489) [MIT 许可证](https://github.com/troyBORG/XossHrmServer/blob/845876c58a8ece60a4f8f7fa07f0cb536eb370fd/LICENSE)
+
+### 4. 对 M8 当前阶段的组合推论
+
+| 层次 | 采用内容 | 暂不采用/必须重做 |
+|---|---|---|
+| XOSS 数据入口 | 标准 HRS/HRS Measurement 订阅、Flags、8/16 位 BPM、一个包多 RR、`1/1024 s` 换算、无数据先重订阅后重连 | 不采用桌面 HTTP/WebSocket 服务；不从 BPM 生成 RR；X2 Pro 是否有 RR 仍以实物为准 |
+| RR 质量层 | 生理范围、拒绝率、缺失/断连、有效覆盖率；用离线测试向量对照 `hrv-analysis` | 不直接引入 GPL Python 包；不照搬其 240 间期/4% 默认规则；不插值后伪装成原始 RR |
+| HRV 特征层 | 首版仅输出 mean HR、RMSSD/lnRMSSD、样本 SDNN、有效 RR 数、覆盖率和拒绝率 | 频域、LF/HF、复杂度指标延后；数据质量不合格时不出趋势 |
+| 压力推断层 | 借鉴 STM32 的 40 秒/至少 28 间期实验窗口、持续窗口判定、高心率隐藏、无效显示和 13 特征离线复现实验 | 不直接复制训练系数、`60` 阈值或 `1–99` 分段作为产品结论；不称心理压力诊断 |
+| 产品输出层 | “生理负荷趋势/恢复需求”与行为中断并列显示；连续窗口恶化才提示休息 | 不把单个 HRV 数字等同压力，不让 AI 参与实时阈值判断 |
+
+直接移植 STM32 模型存在明确分布偏移：训练数据来自 WESAD 腕部 BVP，固件验证路径来自 MAX30102 指端 PPG，而 M8 输入来自 XOSS 标准 RR；峰值算法、采样精度、运动伪差和设备过滤均不同。其 `valid_interval_count` 还是标准化模型输入，因此把 40 秒窗口改为现方案 60 秒会改变特征分布，即使其余公式不变也不能继续使用原系数。M8 可以保留两个互不混淆的实验器：一套严格复现 `40 s + 28 RR + 13 特征 + 固定系数`，只做离线兼容性回放；一套产品候选使用个人静息基线和少量稳健特征，不复用模型阈值。
+
+当前工作顺序应保持：先完成 M8-B 的 X2 Pro 实物能力探针，保存原始通知十六进制、Flags、BPM、每包 RR 数、换算后 RR、包间隔和断连事件。若 RR 始终为空，则记录 `BPM_ONLY` 并让 M8-C 行为专注功能继续，不产生 HRV；若 RR 连续可用，再用同一份采集同时跑 Kotlin 特征实现、`hrv-analysis` 离线对照和 STM32 固定模型回放，比较有效率、RMSSD/SDNN 数值误差及指数稳定性。只有真实采集证明数据质量和跨会话可重复性后，才进入 M8-D 的产品阈值或个体基线校准。
+
+### 5. M8-B 当前执行方案与门槛
+
+M8-B 只解决“X2 Pro 能否稳定提供可用 RR”这一前置问题，不在这一阶段宣称压力识别有效。Android 探针按以下管线工作：
+
+```text
+扫描并确认目标设备 -> 连接 GATT -> 发现 0x180D/0x2A37 -> 开启通知
+-> 保存原始十六进制包和单调时钟 -> 解析 Flags/BPM/RR
+-> 标记 rrSource=DEVICE 或 ABSENT -> 计算连接、包和 RR 质量摘要
+```
+
+每条原始记录至少保存 `sessionId`、单调时间、墙上时间、设备地址哈希、连接代次、原始包、Flags、BPM、包内 RR 序号、RR raw、RR ms 和解析错误；连接事件另存扫描、连接、服务发现、订阅、首包、重订阅、断开与重连。健康数据仍只留在 App 数据域，M8-B 不上传原始 RR。
+
+工程门槛分两层：发现任一合法通知满足 Flags bit 4 且含至少一个真实 RR，即确认设备“具备 RR 能力”；要判定“可用于 M8-D”，需完成至少 3 次、每次 10 分钟的静坐采集，每次有效 RR 覆盖率不低于 70%、候选 RR 拒绝率不高于 20%，并通过一次关闭/重开设备或离开/返回蓝牙范围后的重订阅与重连验证。门槛是本项目的首版工程准入线，不是医学标准；实测若显示过严或过松，必须用保留的原始包复盘后再改。
+
+结果只有三种：`RR_STABLE` 进入 M8-D；`RR_PRESENT_UNSTABLE` 保留数据继续调连接/质量层，同时推进 M8-C；`BPM_ONLY` 明确禁用 HRV，M8-C 继续使用行为和 BPM 趋势。任何结果都禁止用 `60000/BPM` 补 RR。
+
+### 6. M8-D 数据与算法管线
+
+```text
+DEVICE RR -> 保序与单位换算 -> 生理范围/突变/缺失质量标记
+-> 60 s 产品窗口（30 s 步长，至少 28 个真实 RR，覆盖率 >=70%，拒绝率 <=20%）
+-> mean HR + RMSSD + lnRMSSD + 样本 SDNN + 质量字段
+-> 会话前段合格静息窗口/个人主标签基线 -> 连续两个窗口趋势判断
+-> 生理负荷趋势与休息建议 -> 窗口摘要持久化 -> 后端统计/MCP
+```
+
+实时产品路径不对坏 RR 做插值后冒充原始值；原始值、接受/拒绝原因和派生窗口分表保存。心率高于 120 bpm、会话处于中断/活动状态、连续断连或质量门不通过时，输出“暂不可判断”，不输出压力等级。达到质量门后，首版只判断相对个人基线的变化方向：lnRMSSD 下降且平均心率上升，并连续两个窗口成立，才标记“生理负荷上升”；绝对变化幅度要在 XOSS 实测数据上标定后写入版本化参数，当前不使用 STM32 的指数 60 或 1–99 分段。
+
+STM32 固定模型仅作为离线实验旁路，严格保持 40 秒窗口、10 秒步长、至少 28 RR、原 13 特征、原 StandardScaler 和系数；其结果不得触发提醒。使用同一份 XOSS RR 回放它的目的，是量化跨设备分布偏移和指数抖动，不能用来绕过个人基线验证。
+
+### 7. 验收清单
+
+- 数据包：用固定十六进制样例覆盖 8/16 位 BPM、无 RR、单 RR、多 RR、Energy 字段、截断包和未知 Flags；多 RR 顺序与 `raw × 1000 / 1024` 结果正确。
+- 来源真实性：`rrSource=DEVICE` 只能由 `0x2A37` 的真实 RR 字段产生；RR 缺失时数据库和 UI 均为空，自动化测试证明不会从 BPM 合成。
+- 连接恢复：20 秒无包先重订阅，再重连；每次恢复均记录状态与计数，恢复后不会把跨断连 RR 拼成连续窗口。
+- 数值一致性：相同的合成 RR 和脱敏真机 RR 输入 Kotlin 与 `hrv-analysis` 离线对照，RMSSD、样本 SDNN 和平均心率在浮点舍入容差内一致；容差在测试代码中固定并说明单位。
+- 质量降级：覆盖率、拒绝率、最少 RR、高心率或中断任一不合格时不产生趋势；连续两个合格窗口才允许提示，冷却期内不重复提醒。
+- 真机准入：三次 10 分钟采集均保存原始包和摘要；形成 `RR_STABLE`、`RR_PRESENT_UNSTABLE` 或 `BPM_ONLY` 结论及证据，再决定是否开启 M8-D 生理分支。
+- 许可：Android 产物不含 `hrv-analysis` GPL 代码；若复制 STM32 或 XossHrmServer 的 MIT 实现片段，随项目保留对应版权与许可证文本。
+
+### 8. 主要风险与控制
+
+| 风险 | 影响 | 当前控制 |
+|---|---|---|
+| X2 Pro 不发送或间歇发送 RR | HRV 无法计算或窗口稀疏 | M8-B 实物探针先行；BPM-only 不阻塞 M8-C |
+| BLE 通知丢包、同包多 RR 和到达时间抖动 | 时间轴失真 | 保存 raw、包内序号和连接代次；按 RR 保序，不按通知时间把同包 RR 合并 |
+| XOSS、WESAD BVP、MAX30102 分布不同 | STM32 模型高假阳性或指数漂移 | 固定模型只离线回放；产品路径使用个人基线并独立标定 |
+| 短窗口和清洗规则放大指标波动 | 频繁误提醒 | 首版仅稳健时域指标、质量门、连续两窗、冷却和高心率隐藏 |
+| 插值或 BPM 估算制造伪 HRV | 产生看似合理的错误结论 | 实时链路禁止伪造 RR；缺失就是缺失，插值只允许离线敏感性分析并显式标记 |
+| 将生理负荷写成心理压力或诊断 | 产品含义越界 | UI、AI 与 MCP 统一使用“生理负荷趋势/恢复需求”，同时返回质量和置信度 |
+| GPL 代码进入 APK | 分发义务与项目许可冲突 | Python 库仅作开发对照，Kotlin 按公开公式独立实现 |

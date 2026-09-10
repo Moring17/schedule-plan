@@ -34,6 +34,7 @@ venv/
 
 # --- IDE ---
 .vscode/
+docs/.obsidian/
 *.swp
 *.swo
 *~

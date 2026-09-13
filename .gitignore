@@ -1,4 +1,4 @@
-﻿# --- Android / Kotlin ---
+# --- Android / Kotlin ---
 *.iml
 .gradle
 /local.properties
@@ -52,7 +52,8 @@ temp/
 # --- 内部验证文件 ---
 .agents/
 
-# --- 本地 Agent 工具运行状态 ---
+# --- 本地 Agent 约束与工具运行状态 ---
+/AGENTS.md
 .zcode/
 .workbuddy/
 

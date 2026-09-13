@@ -1,25 +1,29 @@
-# Gadgetbridge 手环健康接入教程（红米 Watch 5）
+# Gadgetbridge 手环健康接入教程（小米 / 红米手表等小米系设备）
 
-> 目标：让 App 里的 Partner 通过 [Gadgetbridge](https://gadgetbridge.org) 读到你的红米 Watch 5 健康数据
+> **更新日期：** 2026-09-11
+> **文档状态：** 有效（对外操作教程；随 App 手环健康功能与 GB 版本演进维护）
+> **关联文档：** [项目计划说明书](项目计划说明书.md)、[健康页完善方案](健康页完善方案.md)、[AI 伴侣融合方案](AI伴侣融合方案.md)
+
+> 目标：让 App 里的 Partner 通过 [Gadgetbridge](https://gadgetbridge.org) 读到你的小米 / 红米手表等小米系设备的健康数据
 > （睡眠 / 步数 / 心率 / 血氧 / 压力），注入离线聊天上下文与 `get_health` 工具。
 > 数据全程留在手机本地，不上传任何服务器。
 
 ---
 
-## 一、准备：安装两个 App
+## 1. 准备：安装两个 App
 
 | App | 来源 | 用途 |
 |-----|------|------|
 | 小米运动健康（Mi Fitness） | 应用商店 | ①给手表激活/取配对密钥（之后可停用） |
 | Gadgetbridge | [F-Droid](https://f-droid.org/packages/nodomain.freeyourgadget.gadgetbridge/) 或 [官方 Releases](https://codeberg.org/Freeyourgadget/Gadgetbridge/releases) | 真正常驻读表数据的开源 App |
 
-> Gadgetbridge（下称 GB）对红米 Watch 5 的支持等级是 **Mostly supported**（睡眠/步数/心率/血氧/压力都有，个别功能缺失）。
+> Gadgetbridge（下称 GB）对多数小米系设备（小米 / 红米手表等）的支持等级是 **Mostly supported**（睡眠/步数/心率/血氧/压力都有，个别功能缺失）。具体机型支持情况以 GB 官方机型列表为准。
 
 ---
 
-## 二、从「小米运动健康」取出配对密钥（一次性）
+## 2. 从「小米运动健康」取出配对密钥（一次性）
 
-红米 Watch 5/6 是 Xiaomi protobuf 协议设备，GB 不能像普通蓝牙设备那样直接配，需要手表和小米云协商过的 **auth key**。
+小米 / 红米手表等小米系设备是 Xiaomi protobuf 协议设备，GB 不能像普通蓝牙设备那样直接配，需要手表和小米云协商过的 **auth key**。
 
 > ⚠️ **实测（2026-08，Mi Fitness 3.58.0）**：新版 App 的 **`XiaomiFit.device.log`** 里 key 已被打码/删除
 > （`huamiAuthKey=null`、MAC 显示 `XX:XX`）。但 **`XiaomiFit.main.log`（主日志）里仍有明文**：
@@ -44,10 +48,10 @@
 
 ---
 
-## 三、在 Gadgetbridge 里绑定手表
+## 3. 在 Gadgetbridge 里绑定手表
 
-> ⚠️ **Redmi Watch 6 的支持还没进 GB 正式版**（官方标注 Not yet released，仅 nightly 构建），
-> 正式版里扫描「不支持」、手动添加列表没有它都是这个原因。**必须先装 nightly 版 GB**：
+> ⚠️ **部分较新机型（如 Redmi Watch 6）的支持还没进 GB 正式版**（官方标注 Not yet released，仅 nightly 构建），
+> 正式版里扫描「不支持」、手动添加列表没有它都是这个原因。**这类机型必须先装 nightly 版 GB**：
 > - 直接下 APK：[nodomain.freeyourgadget.gadgetbridge.nightly_0.93.0-81399721f.apk](https://freeyourgadget.codeberg.page/fdroid/repo/nodomain.freeyourgadget.gadgetbridge.nightly_0.93.0-81399721f.apk)
 >   （官方 nightly 仓库 [目录页](https://freeyourgadget.codeberg.page/fdroid/repo/)，取最新即可）
 > - 或在 F-Droid 客户端添加官方 nightly 源：
@@ -59,7 +63,7 @@
 > 直接走下面的「手动添加」。
 
 1. **让手表脱离 Mi Fitness**：Mi Fitness 强停/停后台（**不要点删除设备**——删除会让手表解绑、已取的 key 作废）。需要时先开定位权限。
-2. **手动添加设备**：GB 右上角菜单 → **Debug（调试）** → **Add test device manually（手动添加测试设备）** → 设备类型选 **Redmi Watch 6**（nightly 版才有）→ MAC 填扫描看到的地址（如 `E8:E6:09:1E:EC:03`）→ 添加。
+2. **手动添加设备**：GB 右上角菜单 → **Debug（调试）** → **Add test device manually（手动添加测试设备）** → 设备类型选对应机型（较新机型如 Redmi Watch 6 仅在 nightly 版可选）→ MAC 填扫描看到的地址（如 `E8:E6:09:1E:EC:03`）→ 添加。
 3. **填 key**：回到主界面，点设备卡片 → **Authentication / 认证** 页 → 粘贴第二步拿到的 key → 保存。
 4. **连接**：点亮手表屏幕，在 GB 里点连接。首次同步会拉历史数据，耐心等。
 5. 连接失败兜底（官方文档给的路子）：手机系统蓝牙里先配对一次该手表；GB 设备设置 → Connection 页 → 强制连接方式为 **Bluetooth Classic**。还不行看第六节的坑表。
@@ -68,7 +72,7 @@
 
 ---
 
-## 四、打通「GB → 本 App」的健康数据通路（一次性）
+## 4. 打通「GB → 本 App」的健康数据通路（一次性）
 
 原理：GB 把它的 SQLite 数据库**自动导出**到一个文件夹，本 App 读同一个文件夹。
 （以下为 GB 中文界面实际显示的名称）
@@ -89,7 +93,7 @@
 
 ---
 
-## 五、验证
+## 5. 验证
 
 - 设置页「手环健康」卡片会显示：`最近数据：X月X日，步数 N，睡眠 X小时X分`。
 - 对 Partner 说「**我昨晚睡得怎么样**」「**看看我的健康数据**」——它会调 `get_health` 回答。
@@ -97,7 +101,7 @@
 
 ---
 
-## 六、关于「小米运动健康」：什么时候还需要它？
+## 6. 关于「小米运动健康」：什么时候还需要它？
 
 **日常完全不需要**——睡眠/步数/心率/血氧/压力、消息通知、闹钟、天气、找手表，GB 全包了（第三方 .rpk 表盘 GB 也能装）。
 
@@ -117,14 +121,14 @@
 
 > 平时 GB 连不上最常见的两个原因：手表被别的手机/App 连着；手表息屏。先亮屏、再开关蓝牙，九成能解决。
 
-## 七、常见坑
+## 7. 常见坑
 
 | 坑 | 处理 |
 |----|------|
 | GB 连不上/马上断 | 手表被 Mi Fitness 抢连——先断开/卸载厂商 App；手机蓝牙设置里忽略再重扫 |
 | 认证失败 | key 复制带了空格/换行；重新复制 32 位 hex |
 | **Mi Fitness 杀不掉，反复抢连** | 它监听蓝牙广播自启（实测：强停后一有蓝牙事件就把 KeepAliveService 拉起来重连手表）。彻底解决：`adb shell pm disable-user --user 0 com.mi.health` 停用整个 App（数据保留，恢复用 `pm enable com.mi.health`） |
-| **扫描列表显示「未知设备/不支持」** | 与手表已绑定 Mi Fitness 有关（广播里无机型数据）；nightly 版 GB 能按名字识别出 Redmi Watch 6 |
+| **扫描列表显示「未知设备/不支持」** | 与手表已绑定 Mi Fitness 有关（广播里无机型数据）；nightly 版 GB 能按名字识别出较新机型（如 Redmi Watch 6） |
 | **GB 配对卡死在「已绑定/陪伴设备」循环** | 旧系统蓝牙绑定 + 旧陪伴设备关联会让 GB 的 Bonding 立即失败（GB 日志 `Bonding failed immediately!`）。走「手动添加测试设备」绕过配对流程；必要时先在系统蓝牙里取消配对再试 |
 | 「立即同步」没反应 | GB 的 Intent API 没开或设备级没开；或导出目录和 App 选的不一致 |
 | 数据一直是旧日期 | GB 后台被杀——给 GB 关电池优化、允许自启动（国产 ROM 必做）；或手动打开一次 GB 让它同步 |
@@ -132,9 +136,9 @@
 
 ---
 
-## 参考
+## 8. 参考
 
-- [Gadgetbridge 官网](https://gadgetbridge.org) · [红米 Watch 5 支持说明](https://gadgetbridge.org/gadgets/wearables/xiaomi/)
+- [Gadgetbridge 官网](https://gadgetbridge.org) · [小米系设备支持说明](https://gadgetbridge.org/gadgets/wearables/xiaomi/)
 - [Xiaomi protobuf 设备功能清单](https://gadgetbridge.org/basics/topics/xiaomi-protobuf/)
 - [key 获取官方说明](https://gadgetbridge.org/basics/pairing/huami-xiaomi-server/) · [Mi Fitness 取 key 论坛帖](https://forum.mibandnotify.com/discussion/20139/how-to-get-your-xiaomi-auth-key-code)
-- 本项目对应实现：`android/.../data/health/GadgetbridgeHealth.kt`，方案见 `docs/相关方案/AI伴侣融合方案.md` §11.2
+- 本项目对应实现：`android/.../data/health/GadgetbridgeHealth.kt`，方案见《[AI 伴侣融合方案](AI伴侣融合方案.md)》§11.2、《[健康页完善方案](健康页完善方案.md)》。

@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.context import _history_messages, build_system_prompt
 from app.ai.llm import LLMClient, LLMError
 from app.ai.providers import get_active_provider
+from app.ai.session_lock import session_guard
 from app.ai.tools import TOOL_SPECS, execute_tool
 from app.config import get_settings
 from app.models.ai import AiMessage, AiSetting, NightNote
@@ -212,6 +213,21 @@ async def _complete_with_tools(
 
 
 async def run_heartbeat(
+    db: AsyncSession,
+    *,
+    force_window: bool = False,
+    force_idle: bool = False,
+) -> dict:
+    """与在线聊天互斥执行 home 会话的一轮心跳。"""
+    async with session_guard("home"):
+        return await _run_heartbeat_locked(
+            db,
+            force_window=force_window,
+            force_idle=force_idle,
+        )
+
+
+async def _run_heartbeat_locked(
     db: AsyncSession,
     *,
     force_window: bool = False,

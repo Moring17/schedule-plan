@@ -17,10 +17,24 @@ class DailyPlanReminderWorker @AssistedInject constructor(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        NotificationHelper.ensureChannel(applicationContext)
-        NotificationHelper.notifyDailyPlan(applicationContext)
-        // 重排下一天 23:00
-        syncScheduler.scheduleDailyPlanReminder()
+        runNotificationWithReschedule(
+            notify = {
+                NotificationHelper.ensureChannel(applicationContext)
+                NotificationHelper.notifyDailyPlan(applicationContext)
+            },
+            reschedule = syncScheduler::scheduleDailyPlanReminder
+        )
         return Result.success()
+    }
+}
+
+internal inline fun runNotificationWithReschedule(
+    notify: () -> Unit,
+    reschedule: () -> Unit
+) {
+    try {
+        notify()
+    } finally {
+        reschedule()
     }
 }

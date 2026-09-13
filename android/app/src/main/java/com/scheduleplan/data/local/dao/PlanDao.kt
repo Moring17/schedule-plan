@@ -55,9 +55,6 @@ interface PlanDao {
     @Update
     suspend fun updatePlan(plan: PlanEntity)
 
-    @Query("UPDATE plans SET deleted_at = :deletedAt, updated_at = :updatedAt WHERE id = :id")
-    suspend fun softDeletePlan(id: Long, deletedAt: Long, updatedAt: Long)
-
     @Delete
     suspend fun hardDeletePlan(plan: PlanEntity)
 

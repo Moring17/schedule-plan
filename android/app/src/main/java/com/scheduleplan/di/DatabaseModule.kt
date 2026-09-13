@@ -31,18 +31,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             "schedule_plan.db"
         )
-            .addMigrations(
-                MIGRATION_1_2,
-                MIGRATION_2_3,
-                MIGRATION_3_4,
-                MIGRATION_4_5,
-                MIGRATION_5_6,
-                MIGRATION_6_7,
-                MIGRATION_7_8,
-                MIGRATION_8_9,
-                MIGRATION_9_10,
-                MIGRATION_10_11
-            )
+            .addMigrations(*MIGRATIONS)
             .build()
 
     @Provides
@@ -173,5 +162,20 @@ object DatabaseModule {
                     "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`epoch_day`))"
             )
         }
+    }
+
+    internal val MIGRATIONS: Array<Migration> by lazy {
+        arrayOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8,
+            MIGRATION_8_9,
+            MIGRATION_9_10,
+            MIGRATION_10_11
+        )
     }
 }

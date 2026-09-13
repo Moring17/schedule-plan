@@ -9,11 +9,12 @@
 """
 
 import json
+import asyncio
 import logging
 from datetime import date, datetime
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
@@ -57,6 +58,7 @@ BACKUP_TABLES: list[type] = [
 ]
 
 _PREFIX = "ai_backup_"
+_RESTORE_LOCK = asyncio.Lock()
 
 
 def backup_dir() -> Path | None:
@@ -94,7 +96,7 @@ def _dict_to_row(model, data: dict) -> dict:
         py_type = col.type.python_type
         if py_type is datetime and isinstance(value, str):
             value = datetime.fromisoformat(value)
-        elif py_type is datetime.date and isinstance(value, str):
+        elif py_type is date and isinstance(value, str):
             value = datetime.fromisoformat(value).date()
         out[col.name] = value
     return out
@@ -178,6 +180,12 @@ async def backup_if_due(db: AsyncSession) -> dict:
 
 
 async def restore_backup(db: AsyncSession, filename: str) -> dict:
+    """在单个后端进程内串行执行破坏性恢复。"""
+    async with _RESTORE_LOCK:
+        return await _restore_backup_locked(db, filename)
+
+
+async def _restore_backup_locked(db: AsyncSession, filename: str) -> dict:
     """用指定快照整库回滚 AI 域（replace 语义）；恢复前自动先做一份 pre_restore 快照。"""
     target = backup_dir()
     if target is None:
@@ -186,23 +194,43 @@ async def restore_backup(db: AsyncSession, filename: str) -> dict:
     if path.parent != target.resolve() or not path.is_file():
         return {"ok": False, "reason": f"快照不存在：{filename}"}
 
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        by_name = {m.__tablename__: m for m in BACKUP_TABLES}
+        if not isinstance(payload, dict) or payload.get("version") != 1:
+            raise ValueError("快照版本无效")
+        tables = payload.get("tables")
+        if not isinstance(tables, dict) or set(tables) != set(by_name):
+            raise ValueError("快照表集合不完整或含未知表")
+        if any(not isinstance(rows, list) for rows in tables.values()):
+            raise ValueError("快照表内容必须是数组")
+        for model in BACKUP_TABLES:
+            columns = {column.name: column for column in model.__table__.columns}
+            required = {
+                column.name
+                for column in columns.values()
+                if not column.nullable
+                and column.default is None
+                and column.server_default is None
+                and not (column.primary_key and column.autoincrement)
+            }
+            for row in tables[model.__tablename__]:
+                if not isinstance(row, dict) or set(row) - set(columns):
+                    raise ValueError("快照行包含未知字段或类型错误")
+                if any(row.get(name) is None for name in required):
+                    raise ValueError("快照行缺少必填字段")
+                _dict_to_row(model, row)
+    except (OSError, ValueError, TypeError):
+        return {"ok": False, "reason": "快照格式无效或不完整，原数据未修改"}
+
     pre = await create_backup(db, tag="pre_restore")
     if not pre.get("ok"):
         return {"ok": False, "reason": "恢复前快照失败，已中止回滚（双保险）"}
 
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    if payload.get("version") != 1 or "tables" not in payload:
-        return {"ok": False, "reason": "文件不是有效的记忆库快照"}
-
-    by_name = {m.__tablename__: m for m in BACKUP_TABLES}
-    unknown = set(payload["tables"]) - set(by_name)
-    if unknown:
-        return {"ok": False, "reason": f"快照含未知表：{sorted(unknown)}"}
-
     counts: dict[str, int] = {}
     try:
         for model in reversed(BACKUP_TABLES):
-            await db.execute(text(f"TRUNCATE TABLE {model.__tablename__}"))
+            await db.execute(delete(model))
         for model in BACKUP_TABLES:
             rows = payload["tables"].get(model.__tablename__) or []
             for data in rows:
@@ -212,7 +240,7 @@ async def restore_backup(db: AsyncSession, filename: str) -> dict:
     except Exception as exc:
         await db.rollback()
         logger.exception("恢复失败")
-        return {"ok": False, "reason": f"恢复失败（可用 pre_restore 快照回退）：{exc}"}
+        return {"ok": False, "reason": "恢复失败，原数据已回滚；pre_restore 快照可供核对"}
 
     logger.info("记忆库已回滚到 %s（pre_restore 快照：%s）", filename, pre.get("file"))
     return {"ok": True, "restored_from": path.name, "counts": counts, "pre_restore": pre.get("file")}

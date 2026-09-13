@@ -1,5 +1,21 @@
+import java.net.URI
 import java.util.Properties
 
+fun validateApiBaseUrl(value: String): String {
+    val uri = runCatching { URI(value) }.getOrNull()
+    require(
+        uri != null &&
+            uri.scheme in setOf("http", "https") &&
+            !uri.host.isNullOrBlank() &&
+            uri.userInfo == null &&
+            uri.rawQuery == null &&
+            uri.rawFragment == null &&
+            value.endsWith("/")
+    ) {
+        "apiBaseUrl must be an absolute http(s) URL with a host, no credentials/query/fragment, and a trailing '/': $value"
+    }
+    return value
+}
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -18,16 +34,18 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        // 后端地址：优先读 local.properties（不入库），其次 -PapiBaseUrl，最后回退模拟器宿主机
+        // 后端地址：显式 -PapiBaseUrl 优先，其次 local.properties（不入库），最后回退模拟器宿主机
         val localProperties = Properties().apply {
             val file = rootProject.file("local.properties")
             if (file.exists()) {
                 file.inputStream().use { load(it) }
             }
         }
-        val apiBaseUrl = localProperties.getProperty("apiBaseUrl")
-            ?: providers.gradleProperty("apiBaseUrl").orNull
-            ?: "http://10.0.2.2:8000/api/v1/"
+        val apiBaseUrl = validateApiBaseUrl(
+            providers.gradleProperty("apiBaseUrl").orNull
+                ?: localProperties.getProperty("apiBaseUrl")
+                ?: "http://10.0.2.2:8000/api/v1/"
+        )
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
         buildConfigField("boolean", "BACKEND_ENABLED", "true")
         buildConfigField("boolean", "REVIEW_BUILD", "false")
@@ -80,6 +98,10 @@ android {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     // Compose BOM
     val composeBom = platform("androidx.compose:compose-bom:2024.05.00")
@@ -94,6 +116,7 @@ dependencies {
 
     // Foundation
     implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.core:core-splashscreen:1.0.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.2")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.2")
@@ -130,6 +153,7 @@ dependencies {
 
     // Testing
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.mockito:mockito-core:5.11.0")
     testImplementation("org.json:json:20240303")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation(composeBom)

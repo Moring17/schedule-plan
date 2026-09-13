@@ -6,6 +6,14 @@ from functools import lru_cache
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# Android 直连默认值由 backend/tests/test_ai_provider_contract.py 做跨端一致性守护。
+AI_PROVIDER_DEFAULTS: dict[str, tuple[str, str]] = {
+    "deepseek": ("https://api.deepseek.com", "deepseek-v4-flash"),
+    "glm": ("https://open.bigmodel.cn/api/paas/v4", "glm-5.2"),
+    "gpt": ("https://api.openai.com/v1", "gpt-5"),
+}
+
+
 @dataclass(frozen=True)
 class AiProviderConfig:
     """一个已解析的 OpenAI 兼容模型供应商配置。"""
@@ -41,9 +49,9 @@ class Settings(BaseSettings):
 
     # AI 伴侣（OpenAI 兼容，DeepSeek / GPT 可切换）
     AI_PROVIDER: str = "deepseek"
-    AI_BASE_URL: str = "https://api.deepseek.com"
+    AI_BASE_URL: str = AI_PROVIDER_DEFAULTS["deepseek"][0]
     AI_API_KEY: str = ""
-    AI_MODEL: str = "deepseek-v4-flash"
+    AI_MODEL: str = AI_PROVIDER_DEFAULTS["deepseek"][1]
     AI_TEMPERATURE: float = 0.7
     AI_MAX_TOOL_ROUNDS: int = 8
     AI_CONTEXT_TOKEN_BUDGET: int = 16000
@@ -89,17 +97,12 @@ class Settings(BaseSettings):
         selected = (provider or self.AI_PROVIDER).strip().lower()
         if selected not in {"deepseek", "glm", "gpt"}:
             selected = "deepseek"
-        defaults = {
-            "deepseek": ("https://api.deepseek.com", "deepseek-v4-flash"),
-            "glm": ("https://open.bigmodel.cn/api/paas/v4", "glm-5.2"),
-            "gpt": ("https://api.openai.com/v1", "gpt-5"),
-        }
         prefix = {"deepseek": "AI_DEEPSEEK", "glm": "AI_GLM", "gpt": "AI_GPT"}[selected]
         own_base = str(getattr(self, f"{prefix}_BASE_URL")).strip()
         own_key = str(getattr(self, f"{prefix}_API_KEY")).strip()
         own_model = str(getattr(self, f"{prefix}_MODEL")).strip()
         legacy_active = selected == self.AI_PROVIDER.strip().lower()
-        default_base, default_model = defaults[selected]
+        default_base, default_model = AI_PROVIDER_DEFAULTS[selected]
         return AiProviderConfig(
             provider=selected,
             base_url=(own_base or (self.AI_BASE_URL.strip() if legacy_active else "") or default_base).rstrip("/"),

@@ -1,4 +1,4 @@
-"""计划业务逻辑：创建、查询、更新、软删除。"""
+"""计划业务逻辑：创建、查询、更新、删除。"""
 
 from datetime import datetime
 
@@ -10,6 +10,21 @@ from sqlalchemy.orm import selectinload
 from app.models.plan import Plan
 from app.models.tag import Tag
 from app.schemas.plan import PlanCreate, PlanUpdate
+
+
+def _plan_ordering(sort_by: str, sort_order: str) -> tuple:
+    """返回稳定分页所需的主排序与唯一键兜底排序。"""
+    sort_column = {
+        "start_time": Plan.start_time,
+        "created_at": Plan.created_at,
+        "priority": Plan.priority,
+        "sort_order": Plan.sort_order,
+    }.get(sort_by, Plan.start_time)
+    direction = "asc" if sort_order == "asc" else "desc"
+    return (
+        getattr(sort_column, direction)(),
+        getattr(Plan.id, direction)(),
+    )
 
 
 async def get_plan_or_404(db: AsyncSession, plan_id: int) -> Plan:
@@ -52,14 +67,6 @@ async def list_plans(
     if end_date:
         conditions.append(Plan.start_time <= end_date)
 
-    sort_column = {
-        "start_time": Plan.start_time,
-        "created_at": Plan.created_at,
-        "priority": Plan.priority,
-        "sort_order": Plan.sort_order,
-    }.get(sort_by, Plan.start_time)
-    order = sort_column.asc() if sort_order == "asc" else sort_column.desc()
-
     total = await db.scalar(
         select(func.count(Plan.id)).where(*conditions)
     )
@@ -67,7 +74,7 @@ async def list_plans(
         select(Plan)
         .options(selectinload(Plan.tags))
         .where(*conditions)
-        .order_by(order)
+        .order_by(*_plan_ordering(sort_by, sort_order))
         .offset((page - 1) * page_size)
         .limit(page_size)
     )
@@ -111,9 +118,9 @@ async def update_plan(db: AsyncSession, plan: Plan, data: PlanUpdate) -> Plan:
     return await get_plan_or_404(db, plan.id)
 
 
-async def soft_delete_plan(db: AsyncSession, plan: Plan) -> None:
-    """软删除：标记 deleted_at，保留数据可恢复。"""
-    plan.deleted_at = datetime.now()
+async def delete_plan(db: AsyncSession, plan: Plan) -> None:
+    """永久删除计划；数据库外键负责清理关联记录。"""
+    await db.delete(plan)
     await db.commit()
 
 

@@ -28,9 +28,14 @@ import com.scheduleplan.ui.screens.theme.ThemeSettingsScreen
 import com.scheduleplan.ui.screens.whispers.WhispersScreen
 import com.scheduleplan.ui.screens.search.SearchScreen
 import com.scheduleplan.ui.screens.tag.TagManageScreen
+import com.scheduleplan.ui.shell.AppMainTab
 
 @Composable
-fun NavGraph(navController: NavHostController) {
+fun NavGraph(
+    navController: NavHostController,
+    requestedMainTab: AppMainTab? = null,
+    onMainTabHandled: () -> Unit = {}
+) {
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     var hasInitializedNavigation by remember { mutableStateOf(false) }
 
@@ -84,7 +89,9 @@ fun NavGraph(navController: NavHostController) {
                 },
                 onOpenTagManage = {
                     navController.navigateOnce(Screen.TagManage.route)
-                }
+                },
+                requestedTab = requestedMainTab,
+                onRequestedTabConsumed = onMainTabHandled
             )
         }
 

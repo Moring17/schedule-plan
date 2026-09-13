@@ -2,7 +2,7 @@
 
 from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.daily_record import DailyRecord
@@ -14,6 +14,25 @@ def _day_range(day: date) -> tuple[datetime, datetime]:
     start = datetime.combine(day, time.min)
     end = datetime.combine(day, time.max)
     return start, end
+
+
+def _trend_counts_statement(start: datetime, end: datetime):
+    """构造可在 MySQL 与 SQLite 执行的趋势计数语句。"""
+    return (
+        select(
+            func.date(Plan.start_time).label("day"),
+            func.count(Plan.id).label("total"),
+            func.sum(
+                case((Plan.status == PlanStatus.DONE.value, 1), else_=0)
+            ).label("completed"),
+        )
+        .where(
+            Plan.deleted_at.is_(None),
+            Plan.start_time >= start,
+            Plan.start_time <= end,
+        )
+        .group_by("day")
+    )
 
 
 async def get_overview(db: AsyncSession) -> OverviewOut:
@@ -73,21 +92,7 @@ async def get_trend(db: AsyncSession, days: int = 7) -> list[TrendPoint]:
     )
     records = {r.date: r for r in result.scalars().all()}
 
-    rows = await db.execute(
-        select(
-            func.date(Plan.start_time).label("day"),
-            func.count(Plan.id).label("total"),
-            func.sum(
-                func.if_(Plan.status == PlanStatus.DONE.value, 1, 0)
-            ).label("completed"),
-        )
-        .where(
-            Plan.deleted_at.is_(None),
-            Plan.start_time >= start_dt[0],
-            Plan.start_time <= end_dt[1],
-        )
-        .group_by("day")
-    )
+    rows = await db.execute(_trend_counts_statement(start_dt[0], end_dt[1]))
 
     counts = {row.day: (row.total, row.completed or 0) for row in rows.all()}
 

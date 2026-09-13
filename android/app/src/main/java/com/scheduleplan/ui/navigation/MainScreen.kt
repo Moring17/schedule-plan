@@ -58,9 +58,20 @@ fun MainScreen(
     onOpenModelSettings: () -> Unit,
     onOpenProactivity: () -> Unit,
     onOpenHealthTrend: () -> Unit,
-    onOpenTagManage: () -> Unit
+    onOpenTagManage: () -> Unit,
+    requestedTab: AppMainTab? = null,
+    onRequestedTabConsumed: () -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AppMainTab.PLAN) }
+
+    // 外部入口（如点击 AI 通知）请求主界面选中某个标签时，切换过去并上报已消费，
+    // 避免离开后再次被同一请求拉回。
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null) {
+            selectedTab = requestedTab
+            onRequestedTabConsumed()
+        }
+    }
     val imeVisible = WindowInsets.isImeVisible
     val context = LocalContext.current
 

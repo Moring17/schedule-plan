@@ -1,6 +1,7 @@
 """AI 伴侣路由：chat（SSE）、history、memories、persona、notifications、push-token 等。"""
 
 import json
+import logging
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -54,6 +55,7 @@ from app.schemas.ai import (
 from app.schemas.common import success
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
+logger = logging.getLogger(__name__)
 
 
 def _ts_key(dt: datetime | None) -> str:
@@ -200,6 +202,17 @@ def _layer_for_importance(importance: int) -> str:
     return "L1"
 
 
+def _source_message_ids(item: MemoryItem) -> list[int]:
+    try:
+        value = json.loads(item.source_message_ids or "[]")
+    except (json.JSONDecodeError, TypeError):
+        value = None
+    if isinstance(value, list) and all(type(message_id) is int for message_id in value):
+        return value
+    logger.warning("memory id=%s has invalid source_message_ids; using an empty list", item.id)
+    return []
+
+
 def _memory_data(item: MemoryItem) -> dict:
     return {
         "id": item.id,
@@ -210,7 +223,7 @@ def _memory_data(item: MemoryItem) -> dict:
         "layer": item.layer,
         "status": item.status,
         "injection_enabled": item.injection_enabled,
-        "source_message_ids": json.loads(item.source_message_ids or "[]"),
+        "source_message_ids": _source_message_ids(item),
         "is_unresolved": item.is_unresolved,
         "ref_date": item.ref_date.isoformat() if item.ref_date else None,
         "tags": item.tags,

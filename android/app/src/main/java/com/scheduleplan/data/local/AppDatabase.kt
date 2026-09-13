@@ -33,7 +33,7 @@ import com.scheduleplan.data.local.entity.TagEntity
         PendingSyncEntity::class
     ],
     version = 11,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun aiCacheDao(): AiCacheDao

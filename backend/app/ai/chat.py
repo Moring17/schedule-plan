@@ -3,6 +3,7 @@
 import datetime
 import json
 import logging
+import threading
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -14,12 +15,45 @@ from app.models.ai import AiMessage
 from app.ai.context import _history_messages, build_system_prompt
 from app.ai.llm import LLMClient, LLMError
 from app.ai.providers import get_active_provider
+from app.ai.session_lock import session_guard
 from app.ai.summary import maybe_summarize
 from app.ai.tools import TOOL_SPECS, execute_tool
 
 SESSION_ID = "home"
 MAX_HISTORY = 15
 _USAGE_LOG = Path(__file__).resolve().parents[2] / "logs" / "usage.log"
+_USAGE_LOG_MAX_BYTES = 5 * 1024 * 1024
+_USAGE_LOG_BACKUP_COUNT = 3
+_USAGE_LOG_LOCK = threading.Lock()
+_LOGGER = logging.getLogger(__name__)
+
+
+def _append_usage_line(
+    path: Path,
+    line: str,
+    *,
+    max_bytes: int = _USAGE_LOG_MAX_BYTES,
+    backup_count: int = _USAGE_LOG_BACKUP_COUNT,
+) -> None:
+    """追加单行用量数据，并在超过上限前轮转已有日志。"""
+    encoded_size = len(line.encode("utf-8"))
+    with _USAGE_LOG_LOCK:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if max_bytes > 0 and path.exists() and path.stat().st_size + encoded_size > max_bytes:
+            if backup_count <= 0:
+                path.unlink()
+            else:
+                oldest = path.with_name(f"{path.name}.{backup_count}")
+                oldest.unlink(missing_ok=True)
+                for index in range(backup_count - 1, 0, -1):
+                    source = path.with_name(f"{path.name}.{index}")
+                    if source.exists():
+                        source.replace(path.with_name(f"{path.name}.{index + 1}"))
+                path.replace(path.with_name(f"{path.name}.1"))
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(line)
+
+
 
 
 def _log_usage(session_id: str, usage: dict[str, Any]) -> None:
@@ -35,10 +69,9 @@ def _log_usage(session_id: str, usage: dict[str, Any]) -> None:
             f" completion={usage.get('completion_tokens')}"
             f" reasoning={comp_detail.get('reasoning_tokens')}\n"
         )
-        _USAGE_LOG.parent.mkdir(parents=True, exist_ok=True)
-        _USAGE_LOG.open("a", encoding="utf-8").write(line)
+        _append_usage_line(_USAGE_LOG, line)
     except OSError:
-        pass
+        _LOGGER.warning("AI usage log write failed", exc_info=True)
 
 
 def _sse_event(kind: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -46,6 +79,18 @@ def _sse_event(kind: str, data: dict[str, Any]) -> dict[str, Any]:
 
 
 async def run_chat(
+    db: AsyncSession,
+    user_text: str,
+    session_id: str = SESSION_ID,
+    health_summary: str | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    """串行执行同一会话的一轮在线对话。"""
+    async with session_guard(session_id):
+        async for event in _run_chat_locked(db, user_text, session_id, health_summary):
+            yield event
+
+
+async def _run_chat_locked(
     db: AsyncSession,
     user_text: str,
     session_id: str = SESSION_ID,

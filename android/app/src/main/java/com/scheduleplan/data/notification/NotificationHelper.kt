@@ -2,8 +2,11 @@ package com.scheduleplan.data.notification
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import androidx.core.app.NotificationCompat
+import com.scheduleplan.MainActivity
 import com.scheduleplan.domain.model.Plan
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -47,7 +50,7 @@ object NotificationHelper {
     }
 
     /** AI 伴侣通知（心跳便条 / AI 主动消息）。同一通知 id 覆盖更新。 */
-    fun notifyAi(context: Context, id: Int, title: String, body: String) {
+    fun notifyAi(context: Context, id: Long, title: String, body: String) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val notification = NotificationCompat.Builder(context, AI_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -55,9 +58,10 @@ object NotificationHelper {
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(contentIntent(context, "ai", id, NotificationNavigation.PARTNER_ROUTE))
             .setAutoCancel(true)
             .build()
-        manager.notify(id, notification)
+        manager.notify(NotificationNavigation.AI_TAG, id.hashCode(), notification)
     }
 
     /**
@@ -84,9 +88,10 @@ object NotificationHelper {
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(contentIntent(context, "plan", plan.id, NotificationNavigation.planDetailRoute(plan.id)))
             .setAutoCancel(true)
             .build()
-        manager.notify(plan.id.toInt(), notification)
+        manager.notify(NotificationNavigation.PLAN_TAG, plan.id.hashCode(), notification)
     }
 
     /** 每晚 23:00 提醒设定明日计划。 */
@@ -103,11 +108,26 @@ object NotificationHelper {
             )
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
+            .setContentIntent(contentIntent(context, "daily", DAILY_NOTIFICATION_ID, NotificationNavigation.CREATE_PLAN_ROUTE))
             .build()
-        manager.notify(DAILY_NOTIFICATION_ID, notification)
+        manager.notify(NotificationNavigation.DAILY_TAG, DAILY_NOTIFICATION_ID.hashCode(), notification)
     }
 
-    private const val DAILY_NOTIFICATION_ID = 9001
+    private const val DAILY_NOTIFICATION_ID = 9001L
+
+    private fun contentIntent(context: Context, kind: String, id: Long, route: String): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = NotificationNavigation.pendingIntentAction(kind, id)
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(NotificationNavigation.EXTRA_ROUTE, route)
+        }
+        return PendingIntent.getActivity(
+            context,
+            id.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
 
     private val reminderTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm")
 

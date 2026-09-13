@@ -3,8 +3,6 @@ package com.scheduleplan.data.remote
 import com.scheduleplan.data.remote.dto.ApiResponse
 import com.scheduleplan.data.remote.dto.PlanDto
 import com.scheduleplan.data.remote.dto.PlanListResponse
-import com.scheduleplan.data.remote.dto.SyncRequest
-import com.scheduleplan.data.remote.dto.SyncResponse
 import com.scheduleplan.data.remote.dto.TagDto
 import retrofit2.Response
 import retrofit2.http.Body
@@ -50,10 +48,4 @@ interface ApiService {
     suspend fun updateTag(@Path("id") id: Long, @Body tag: TagDto): Response<ApiResponse<TagDto>>
 
     @DELETE("tags/{id}")
-    suspend fun deleteTag(@Path("id") id: Long): Response<ApiResponse<Unit>>
-
-    // --- Sync ---
-
-    @POST("sync")
-    suspend fun syncData(@Body request: SyncRequest): Response<ApiResponse<SyncResponse>>
-}
+    suspend fun deleteTag(@Path("id") id: Long): Response<ApiResponse<Unit>>}

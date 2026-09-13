@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /** Gadgetbridge Intent API 动作（GB 侧需开启 设置→开发者选项→Intent API）。 */
@@ -134,6 +135,19 @@ class GbHealthPreferences @Inject constructor(
     }
 }
 
+internal class GadgetbridgeImportGate {
+    private val mutex = Mutex()
+
+    suspend fun <T> run(block: suspend () -> T): T {
+        mutex.lock()
+        return try {
+            block()
+        } finally {
+            mutex.unlock()
+        }
+    }
+}
+
 /**
  * Gadgetbridge 健康数据导入器：不依赖 Shizuku/root。
  * 数据通路：GB「自动导出」把 SQLite 库写到用户选的目录 → 本 App 用 SAF 读同一目录
@@ -145,6 +159,8 @@ class GadgetbridgeImporter @Inject constructor(
     private val preferences: GbHealthPreferences,
     private val dailyDao: com.scheduleplan.data.local.dao.GbHealthDailyDao
 ) {
+
+    private val importGate = GadgetbridgeImportGate()
 
     /** 广播让 GB 立即同步手环并导出数据库（需 GB 开启 Intent API，同步还需设备级开启）。 */
     fun sendSyncAndExportIntents() {
@@ -170,29 +186,31 @@ class GadgetbridgeImporter @Inject constructor(
     }
 
     /** 从 SAF 目录树里找 GB 导出的 SQLite 库并解析、落盘（快照 + 最近 8 天历史聚合）。 */
-    suspend fun refreshFromTree(treeUri: Uri): GbHealthSnapshot? = withContext(Dispatchers.IO) {
-        val dbDocId = findDatabaseDocument(treeUri)
-            ?: throw IllegalStateException("目录里没有 Gadgetbridge 数据库文件（先在 GB 里导出一次）")
-        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, dbDocId)
-        val cacheFile = java.io.File(context.cacheDir, "gb_read.sqlite")
-        try {
-            context.contentResolver.openInputStream(docUri)?.use { input ->
-                cacheFile.outputStream().use { output -> input.copyTo(output) }
-            } ?: throw IllegalStateException("无法读取导出文件")
-            val snapshot = parseDatabase(cacheFile)
-            // 历史聚合与快照共用同一次拷库；聚合失败不影响快照落盘
-            val history = runCatching { parseDailyHistory(cacheFile) }.getOrNull().orEmpty()
-            preferences.saveSnapshot(snapshot)
-            if (history.isNotEmpty()) {
-                // 睡眠按醒来日归档；只清理最近窗口，避免同一晚在两天重复。
-                dailyDao.clearSleepFieldsFrom(LocalDate.now(ZoneId.systemDefault()).minusDays(HISTORY_DAYS.toLong()).toEpochDay())
-                dailyDao.upsertAll(history)
+    suspend fun refreshFromTree(treeUri: Uri): GbHealthSnapshot? = importGate.run {
+        withContext(Dispatchers.IO) {
+            val dbDocId = findDatabaseDocument(treeUri)
+                ?: throw IllegalStateException("目录里没有 Gadgetbridge 数据库文件（先在 GB 里导出一次）")
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, dbDocId)
+            val cacheFile = java.io.File(context.cacheDir, "gb_read.sqlite")
+            try {
+                context.contentResolver.openInputStream(docUri)?.use { input ->
+                    cacheFile.outputStream().use { output -> input.copyTo(output) }
+                } ?: throw IllegalStateException("无法读取导出文件")
+                val snapshot = parseDatabase(cacheFile)
+                // 历史聚合与快照共用同一次拷库；聚合失败不影响快照落盘
+                val history = runCatching { parseDailyHistory(cacheFile) }.getOrNull().orEmpty()
+                preferences.saveSnapshot(snapshot)
+                if (history.isNotEmpty()) {
+                    // 睡眠按醒来日归档；只清理最近窗口，避免同一晚在两天重复。
+                    dailyDao.clearSleepFieldsFrom(LocalDate.now(ZoneId.systemDefault()).minusDays(HISTORY_DAYS.toLong()).toEpochDay())
+                    dailyDao.upsertAll(history)
+                }
+                snapshot
+            } finally {
+                cacheFile.delete()
+                java.io.File(cacheFile.path + "-wal").delete()
+                java.io.File(cacheFile.path + "-shm").delete()
             }
-            snapshot
-        } finally {
-            cacheFile.delete()
-            java.io.File(cacheFile.path + "-wal").delete()
-            java.io.File(cacheFile.path + "-shm").delete()
         }
     }
 

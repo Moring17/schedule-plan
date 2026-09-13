@@ -1,8 +1,9 @@
 # Twig Memory 源码核对记录
 
-> 核对仓库：[qimingjiu/twig-memory](https://github.com/qimingjiu/twig-memory)
-> 核对基线：`89a7881324c7b96077192e2974ce71ca7e74187a`（2026-08-26）
-> 核对日期：2026-09-06
+> **核对仓库：** [qimingjiu/twig-memory](https://github.com/qimingjiu/twig-memory)
+> **核对基线：** `89a7881324c7b96077192e2974ce71ca7e74187a`（2026-08-26）
+> **核对日期：** 2026-09-06　**更新日期：** 2026-09-11
+> **关联文档：** [M8 与 MCP 功能扩展方案](M8与MCP功能扩展方案.md)
 
 ## 1. 仓库实际提供的能力
 
@@ -76,3 +77,5 @@ Twig 更强的部分是语义结构和生命周期：它明确分开原始事件
 ## 5. 结论
 
 Twig Memory 对当前 App 的记忆库有明显帮助，但帮助集中在领域模型与治理方式。最合理的路线是保留现有存储和检索链路，先补来源、纠错和事实/推断边界，再小步加入 Claim 与 Thread。无需安装 Twig，也无需让 App 连接它的 MCP。
+
+> 落地计划与工作包见《[M8 与 MCP 功能扩展方案](M8与MCP功能扩展方案.md)》§4「Twig Memory 启示：增强现有记忆库」及 M9-A…D。

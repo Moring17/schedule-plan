@@ -28,6 +28,8 @@ import com.scheduleplan.domain.model.Plan
 import com.scheduleplan.domain.model.PlanStatus
 import com.scheduleplan.domain.model.Priority
 import com.scheduleplan.domain.model.Tag
+import kotlinx.coroutines.CancellationException
+import java.util.logging.Logger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
@@ -50,6 +52,12 @@ class PlanRepository @Inject constructor(
 ) {
 
     private val syncMutex = Mutex()
+    private val localWriteMutex = Mutex()
+    private val logger = Logger.getLogger(PlanRepository::class.java.name)
+
+    // Local rows and their queue entries are serialized without holding the lock over network IO.
+    internal suspend fun <T> withLocalWrite(block: suspend () -> T): T =
+        localWriteMutex.withLock { block() }
 
     fun getAllPlans(): Flow<List<Plan>> =
         planDao.getAllPlansWithTags().map { list -> list.map { it.toDomain() } }
@@ -71,90 +79,99 @@ class PlanRepository @Inject constructor(
         pendingSyncDao.observePendingPlanCreates().map { list -> list.map { it.toDomain() } }
 
     suspend fun createPlan(plan: Plan): Long {
-        val now = System.currentTimeMillis()
-        val entity = PlanEntity(
-            title = plan.title,
-            description = plan.description,
-            startTime = plan.startTime?.toEpochMillis(),
-            endTime = plan.endTime?.toEpochMillis(),
-            priority = plan.priority.value,
-            status = plan.status.label,
-            source = plan.source,
-            createdAt = now,
-            updatedAt = now
-        )
-        val planId = planDao.insertPlan(entity)
-        // 关联标签
-        plan.tags.forEach { tag ->
-            if (tag.id > 0) {
-                tagDao.insertCrossRef(PlanTagCrossRef(planId = planId, tagId = tag.id))
+        val planId = withLocalWrite {
+            val now = System.currentTimeMillis()
+            val entity = PlanEntity(
+                title = plan.title,
+                description = plan.description,
+                startTime = plan.startTime?.toEpochMillis(),
+                endTime = plan.endTime?.toEpochMillis(),
+                priority = plan.priority.value,
+                status = plan.status.label,
+                source = plan.source,
+                createdAt = now,
+                updatedAt = now
+            )
+            val planId = planDao.insertPlan(entity)
+            // 关联标签
+            plan.tags.forEach { tag ->
+                if (tag.id > 0) {
+                    tagDao.insertCrossRef(PlanTagCrossRef(planId = planId, tagId = tag.id))
+                }
             }
+            if (BuildConfig.BACKEND_ENABLED) {
+                enqueuePlanSync("create", planId)
+            }
+            planId
         }
-        if (BuildConfig.BACKEND_ENABLED) {
-            enqueuePlanSync("create", planId)
-            pushPendingChanges()
-        }
+        if (BuildConfig.BACKEND_ENABLED) pushPendingChanges()
         return planId
     }
 
     suspend fun updatePlan(plan: Plan) {
-        val existing = planDao.getPlanEntityById(plan.id)
-        val entity = PlanEntity(
-            id = plan.id,
-            title = plan.title,
-            description = plan.description,
-            startTime = plan.startTime?.toEpochMillis(),
-            endTime = plan.endTime?.toEpochMillis(),
-            priority = plan.priority.value,
-            status = plan.status.label,
-            source = plan.source,
-            isSynced = false,
-            serverId = existing?.serverId,
-            createdAt = existing?.createdAt ?: plan.createdAt.toEpochMillis(),
-            updatedAt = System.currentTimeMillis(),
-            deletedAt = plan.deletedAt?.toEpochMillis()
-        )
-        planDao.updatePlan(entity)
-        // 更新标签关联：先删后插
-        tagDao.deleteCrossRefsByPlanId(plan.id)
-        plan.tags.forEach { tag ->
-            if (tag.id > 0) {
-                tagDao.insertCrossRef(PlanTagCrossRef(planId = plan.id, tagId = tag.id))
+        withLocalWrite {
+            val existing = planDao.getPlanEntityById(plan.id) ?: return@withLocalWrite
+            val entity = PlanEntity(
+                id = plan.id,
+                title = plan.title,
+                description = plan.description,
+                startTime = plan.startTime?.toEpochMillis(),
+                endTime = plan.endTime?.toEpochMillis(),
+                priority = plan.priority.value,
+                status = plan.status.label,
+                source = plan.source,
+                isSynced = false,
+                serverId = existing.serverId,
+                createdAt = existing.createdAt,
+                updatedAt = System.currentTimeMillis(),
+                deletedAt = plan.deletedAt?.toEpochMillis()
+            )
+            planDao.updatePlan(entity)
+            // 更新标签关联：先删后插
+            tagDao.deleteCrossRefsByPlanId(plan.id)
+            plan.tags.forEach { tag ->
+                if (tag.id > 0) {
+                    tagDao.insertCrossRef(PlanTagCrossRef(planId = plan.id, tagId = tag.id))
+                }
+            }
+            if (BuildConfig.BACKEND_ENABLED) {
+                enqueuePlanSync("update", plan.id)
             }
         }
-        if (BuildConfig.BACKEND_ENABLED) {
-            enqueuePlanSync("update", plan.id)
-            pushPendingChanges()
-        }
+        if (BuildConfig.BACKEND_ENABLED) pushPendingChanges()
     }
 
     suspend fun deletePlan(id: Long) {
-        val existing = planDao.getPlanEntityById(id) ?: return
-        // 清理标签关联，避免硬删后残留
-        tagDao.deleteCrossRefsByPlanId(id)
-        // 先入队（携带 serverId）并推送删除，再本地硬删；
-        // 离线时 pending 保留 serverId，联网后仍可补推后端删除
-        if (BuildConfig.BACKEND_ENABLED) {
-            enqueuePlanSync("delete", id, existing.serverId)
-            pushPendingChanges()
+        withLocalWrite {
+            val existing = planDao.getPlanEntityById(id) ?: return@withLocalWrite
+            // 清理标签关联，避免硬删后残留
+            tagDao.deleteCrossRefsByPlanId(id)
+            // 先入队（携带 serverId）并本地硬删，再尝试网络补推；
+            // 离线时 pending 保留 serverId，联网后仍可补推后端删除
+            if (BuildConfig.BACKEND_ENABLED) {
+                enqueuePlanSync("delete", id, existing.serverId)
+            }
+            planDao.hardDeletePlan(existing)
         }
-        planDao.hardDeletePlan(existing)
+        if (BuildConfig.BACKEND_ENABLED) pushPendingChanges()
     }
 
     /** 完成/取消完成：只改状态字段，其余保持不变；进入待同步队列。 */
     suspend fun setCompleted(id: Long, completed: Boolean) {
-        val existing = planDao.getPlanEntityById(id) ?: return
-        planDao.updatePlan(
-            existing.copy(
-                status = if (completed) PlanStatus.COMPLETED.label else PlanStatus.PENDING.label,
-                isSynced = false,
-                updatedAt = System.currentTimeMillis()
+        withLocalWrite {
+            val existing = planDao.getPlanEntityById(id) ?: return@withLocalWrite
+            planDao.updatePlan(
+                existing.copy(
+                    status = if (completed) PlanStatus.COMPLETED.label else PlanStatus.PENDING.label,
+                    isSynced = false,
+                    updatedAt = System.currentTimeMillis()
+                )
             )
-        )
-        if (BuildConfig.BACKEND_ENABLED) {
-            enqueuePlanSync("update", id)
-            pushPendingChanges()
+            if (BuildConfig.BACKEND_ENABLED) {
+                enqueuePlanSync("update", id)
+            }
         }
+        if (BuildConfig.BACKEND_ENABLED) pushPendingChanges()
     }
 
     /**
@@ -173,94 +190,111 @@ class PlanRepository @Inject constructor(
             return@withLock SyncResult(success = true, message = "体验版仅使用本机数据")
         }
         try {
-            pushPendingChanges()
-            val planResponse = apiService.getPlans(page = 1, pageSize = 100)
-            if (!planResponse.isSuccessful) {
-                throw IOException("拉取计划失败: HTTP ${planResponse.code()}")
-            }
-            val planList = planResponse.body()?.data.orEmpty()
+            pushPendingChangesLocked()
+            val planList = fetchAllPlans()
 
             val tagResponse = apiService.getTags()
-            val tagList = if (tagResponse.isSuccessful) {
-                tagResponse.body()?.data.orEmpty()
-            } else {
-                emptyList()
-            }
+            if (!tagResponse.isSuccessful) throw IOException("拉取标签失败")
+            val tagList = tagResponse.body()?.data ?: throw IOException("标签响应为空")
 
-            val serverToLocalTagIds = mutableMapOf<Long, Long>()
-            tagList.forEach { dto ->
-                val serverId = dto.id ?: return@forEach
-                val existing = tagDao.getTagByServerId(serverId)
-                if (existing != null) {
-                    val updated = existing.copy(
-                        name = dto.name,
-                        color = dto.color ?: existing.color,
-                        sortOrder = dto.sortOrder ?: existing.sortOrder,
-                        isSynced = true,
-                        serverId = serverId
-                    )
-                    tagDao.updateTag(updated)
-                    serverToLocalTagIds[serverId] = existing.id
-                } else {
-                    val localId = tagDao.insertTag(
-                        TagEntity(
+            withLocalWrite {
+                val pendingPlans = pendingSyncDao.getAll().filter { it.entityType == "plan" }
+                val pendingLocalIds = pendingPlans.map { it.entityId }.toSet()
+                val pendingRemoteDeletes = pendingPlans.filter { it.action == "delete" }.mapNotNull { it.serverId }.toSet()
+                val serverToLocalTagIds = mutableMapOf<Long, Long>()
+                tagList.forEach { dto ->
+                    val serverId = dto.id ?: return@forEach
+                    val existing = tagDao.getTagByServerId(serverId)
+                    if (existing != null && !existing.isSynced) {
+                        serverToLocalTagIds[serverId] = existing.id
+                        return@forEach
+                    }
+                    if (existing != null) {
+                        val updated = existing.copy(
                             name = dto.name,
-                            color = dto.color ?: "#6366F1",
-                            sortOrder = dto.sortOrder ?: 0,
+                            color = dto.color ?: existing.color,
+                            sortOrder = dto.sortOrder ?: existing.sortOrder,
                             isSynced = true,
                             serverId = serverId
                         )
-                    )
-                    serverToLocalTagIds[serverId] = localId
-                }
-            }
-
-            planList.forEach { dto ->
-                val serverId = dto.id ?: return@forEach
-                val remote = dto.toEntity(serverId)
-                val existing = planDao.getPlanByServerId(serverId)
-                val localId = if (existing != null) {
-                    planDao.updatePlan(
-                        existing.copy(
-                            title = remote.title,
-                            description = remote.description,
-                            startTime = remote.startTime,
-                            endTime = remote.endTime,
-                            priority = remote.priority,
-                            status = remote.status,
-                            isSynced = true,
-                            serverId = serverId,
-                            createdAt = remote.createdAt,
-                            updatedAt = remote.updatedAt
+                        tagDao.updateTag(updated)
+                        serverToLocalTagIds[serverId] = existing.id
+                    } else {
+                        val localId = tagDao.insertTag(
+                            TagEntity(
+                                name = dto.name,
+                                color = dto.color ?: "#6366F1",
+                                sortOrder = dto.sortOrder ?: 0,
+                                isSynced = true,
+                                serverId = serverId
+                            )
                         )
-                    )
-                    existing.id
-                } else {
-                    planDao.insertPlan(remote.copy(id = 0, serverId = serverId))
-                }
-
-                tagDao.deleteCrossRefsByPlanId(localId)
-                dto.tagIds.orEmpty().forEach { tagServerId ->
-                    serverToLocalTagIds[tagServerId]?.let { tagLocalId ->
-                        tagDao.insertCrossRef(PlanTagCrossRef(planId = localId, tagId = tagLocalId))
+                        serverToLocalTagIds[serverId] = localId
                     }
                 }
-            }
 
+                planList.forEach { dto ->
+                    val serverId = dto.id ?: return@forEach
+                    if (serverId in pendingRemoteDeletes) return@forEach
+                    val remote = dto.toEntity(serverId)
+                    val existing = planDao.getPlanByServerId(serverId)
+                    if (existing != null && (!existing.isSynced || existing.id in pendingLocalIds)) return@forEach
+                    val localId = if (existing != null) {
+                        planDao.updatePlan(
+                            existing.copy(
+                                title = remote.title,
+                                description = remote.description,
+                                startTime = remote.startTime,
+                                endTime = remote.endTime,
+                                priority = remote.priority,
+                                status = remote.status,
+                                isSynced = true,
+                                serverId = serverId,
+                                createdAt = remote.createdAt,
+                                updatedAt = remote.updatedAt
+                            )
+                        )
+                        existing.id
+                    } else {
+                        planDao.insertPlan(remote.copy(id = 0, serverId = serverId))
+                    }
+
+                    tagDao.deleteCrossRefsByPlanId(localId)
+                    dto.tagIds.orEmpty().forEach { tagServerId ->
+                        serverToLocalTagIds[tagServerId]?.let { tagLocalId ->
+                            tagDao.insertCrossRef(PlanTagCrossRef(planId = localId, tagId = tagLocalId))
+                        }
+                    }
+                }
+
+            }
             val now = System.currentTimeMillis()
             val remoteServerIds = planList.mapNotNull { it.id }.toSet()
-            planDao.getActiveSyncedPlans()
-                .filter { it.serverId !in remoteServerIds }
-                .forEach { planDao.softDeletePlan(it.id, now, now) }
-
+            val absent = withLocalWrite {
+                planDao.getActiveSyncedPlans().filter { it.isSynced && it.serverId !in remoteServerIds }
+            }
+            absent.forEach { candidate ->
+                val detail = apiService.getPlan(candidate.serverId!!)
+                if (detail.code() == 404) withLocalWrite {
+                    val current = planDao.getPlanEntityById(candidate.id)
+                    val pending = pendingSyncDao.getAll().any { it.entityType == "plan" && it.entityId == candidate.id }
+                    if (current == candidate && current.isSynced && !pending) {
+                        planDao.hardDeletePlan(current)
+                    }
+                } else if (!detail.isSuccessful) throw IOException("核对计划失败")
+            }
+            val hasPending = pendingSyncDao.getAll().isNotEmpty()
+            val message = if (hasPending) "已拉取远端，仍有本地修改待补推" else "同步成功"
             syncMetadataDao.upsert(
                 SyncMetadataEntity(
                     lastSyncAt = now,
-                    status = SyncStatus.SUCCESS.name,
-                    message = "同步成功"
+                    status = if (hasPending) SyncStatus.OFFLINE.name else SyncStatus.SUCCESS.name,
+                    message = message
                 )
             )
-            SyncResult(success = true, message = "同步成功")
+            SyncResult(success = !hasPending, message = message)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             syncMetadataDao.upsert(
                 SyncMetadataEntity(
@@ -271,6 +305,32 @@ class PlanRepository @Inject constructor(
             )
             SyncResult(success = false, message = e.message)
         }
+    }
+
+    private suspend fun fetchAllPlans(): List<PlanDto> {
+        val plans = linkedMapOf<Long, PlanDto>()
+        var page = 1
+        var expectedTotal: Int? = null
+        do {
+            val response = apiService.getPlans(page = page, pageSize = 100)
+            if (!response.isSuccessful) throw IOException("拉取计划失败: HTTP ${response.code()}")
+            val body = response.body() ?: throw IOException("计划响应为空")
+            val meta = body.meta ?: throw IOException("计划分页信息缺失")
+            if (meta.page != page || meta.pageSize != 100 || meta.total < 0 ||
+                (expectedTotal != null && meta.total != expectedTotal)) {
+                throw IOException("计划列表在分页期间发生变化，请重试")
+            }
+            expectedTotal = meta.total
+            if (body.data.size != minOf(100, meta.total - plans.size)) {
+                throw IOException("计划分页不完整，请重试")
+            }
+            body.data.forEach { dto ->
+                val id = dto.id ?: throw IOException("计划缺少远端标识")
+                if (plans.put(id, dto) != null) throw IOException("计划分页重复，请重试")
+            }
+            page++
+        } while (plans.size < expectedTotal!!)
+        return plans.values.toList()
     }
 
     suspend fun getSyncState(): SyncState {
@@ -305,14 +365,21 @@ class PlanRepository @Inject constructor(
         )
     }
 
-    suspend fun pushPendingChanges() {
+    suspend fun pushPendingChanges() = syncMutex.withLock { pushPendingChangesLocked() }
+
+    private suspend fun pushPendingChangesLocked() {
+        if (!BuildConfig.BACKEND_ENABLED) return
         pendingSyncDao.getAll().forEach { pending ->
-            runCatching {
+            try {
                 when (pending.entityType) {
                     "plan" -> pushPlanPending(pending)
                     "tag" -> pushTagPending(pending)
-                    else -> pendingSyncDao.deleteById(pending.id)
+                    else -> logger.warning("Unknown queued entity type")
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warning("Pending sync failed: " + e.javaClass.simpleName)
             }
         }
         // 还有积压说明刚才没推完（离线/断网）：挂网络约束的一次性任务，联网即补推
@@ -322,14 +389,19 @@ class PlanRepository @Inject constructor(
     }
 
     private suspend fun pushPlanPending(pending: PendingSyncEntity) {
-        val entity = planDao.getPlanEntityById(pending.entityId)
+        val snapshot = withLocalWrite {
+            if (pendingSyncDao.getAll().none { it.id == pending.id }) return@withLocalWrite null
+            val entity = planDao.getPlanEntityById(pending.entityId)
+            entity to entity?.toCreateDto()
+        } ?: return
+        val entity = snapshot.first
         when (pending.action) {
             "delete" -> {
                 // 本地行可能已硬删，优先使用 pending 中保存的 serverId
                 val serverId = pending.serverId ?: entity?.serverId
                 if (serverId != null) {
                     val response = apiService.deletePlan(serverId)
-                    if (!response.isSuccessful) {
+                    if (!response.isSuccessful && response.code() != 404) {
                         throw IOException("删除失败: HTTP ${response.code()}")
                     }
                 }
@@ -340,7 +412,7 @@ class PlanRepository @Inject constructor(
                     pendingSyncDao.deleteById(pending.id)
                     return
                 }
-                val dto = target.toCreateDto()
+                val dto = snapshot.second!!
                 val serverId = target.serverId
                 if (serverId == null) {
                     val response = apiService.createPlan(dto)
@@ -348,16 +420,28 @@ class PlanRepository @Inject constructor(
                     if (!response.isSuccessful || createdId == null) {
                         throw IOException("创建计划失败: HTTP ${response.code()}")
                     }
-                    planDao.bindServerId(target.id, createdId)
-                    planDao.markAsSynced(listOf(target.id))
+                    acknowledgePlan(pending, target, createdId)
                 } else {
                     val response = apiService.updatePlan(serverId, dto)
                     if (!response.isSuccessful) {
                         throw IOException("更新计划失败: HTTP ${response.code()}")
                     }
-                    planDao.markAsSynced(listOf(target.id))
+                    acknowledgePlan(pending, target, serverId)
                 }
                 pendingSyncDao.deleteById(pending.id)
+            }
+        }
+    }
+
+    private suspend fun acknowledgePlan(pending: PendingSyncEntity, sent: PlanEntity, serverId: Long) {
+        withLocalWrite {
+            val latest = planDao.getPlanEntityById(sent.id)
+            if (latest == null) {
+                // A local deletion while POST was in flight must also delete the new remote row.
+                enqueuePlanSync("delete", sent.id, serverId)
+            } else {
+                val sameOperation = pendingSyncDao.getAll().any { it.id == pending.id }
+                planDao.updatePlan(latest.copy(serverId = serverId, isSynced = sameOperation && latest == sent))
             }
         }
     }
@@ -368,7 +452,7 @@ class PlanRepository @Inject constructor(
                 val serverId = pending.serverId
                 if (serverId != null) {
                     val response = apiService.deleteTag(serverId)
-                    if (!response.isSuccessful) {
+                    if (!response.isSuccessful && response.code() != 404) {
                         throw IOException("删除标签失败: HTTP ${response.code()}")
                     }
                 }
@@ -405,7 +489,8 @@ class PlanRepository @Inject constructor(
         }
     }
 
-    private suspend fun PlanEntity.toCreateDto(): PlanDto = toDomain().toCreateDto()
+    private suspend fun PlanEntity.toCreateDto(): PlanDto =
+        toDomain().copy(tags = tagDao.getTagsByPlanId(id).map { it.toDomain() }).toCreateDto()
 
     private suspend fun Plan.toCreateDto(): PlanDto {
         val tagServerIds = tags.mapNotNull { tag ->

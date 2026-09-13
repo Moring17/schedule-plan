@@ -11,6 +11,7 @@ import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
@@ -195,5 +196,34 @@ class AiFeaturesRepositoryOfflineRefreshTest {
         val rows = pending.getByKind("user_profile")
         assertEquals("离线连续编辑只保留最终版本", 1, rows.size)
         assertEquals(true, rows.single().payload.contains("最终称呼"))
+    }
+
+
+    @Test
+    fun postHerDiary_isAvailableFromPendingQueue_whenOffline() = runBlocking {
+        val pending = FakePendingDao()
+        val api = offlineApi()
+        val repo = AiFeaturesRepository(api, FakeCacheDao(), AiOfflineQueue(pending, api))
+
+        assertNull(repo.postHerDiary("离线本子"))
+
+        val visible = repo.pendingHerDiary()
+        assertEquals(1, visible.size)
+        assertEquals(-1L, visible.single().id)
+        assertEquals("离线本子", visible.single().text)
+    }
+
+    @Test
+    fun postQuote_isAvailableFromPendingQueue_whenOffline() = runBlocking {
+        val pending = FakePendingDao()
+        val api = offlineApi()
+        val repo = AiFeaturesRepository(api, FakeCacheDao(), AiOfflineQueue(pending, api))
+
+        assertNull(repo.postQuote("离线摘录", null))
+
+        val visible = repo.pendingQuotes()
+        assertEquals(1, visible.size)
+        assertEquals(-1L, visible.single().id)
+        assertEquals("离线摘录", visible.single().quote)
     }
 }

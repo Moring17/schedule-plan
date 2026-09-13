@@ -88,5 +88,5 @@ async def delete_plan(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     plan = await plan_service.get_plan_or_404(db, plan_id)
-    await plan_service.soft_delete_plan(db, plan)
+    await plan_service.delete_plan(db, plan)
     return success(message="计划已删除")

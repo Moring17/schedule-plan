@@ -53,6 +53,7 @@ from app.schemas.ai import (
     WhisperCreate,
 )
 from app.schemas.common import success
+from app.security import chat_rate_limit, push_rate_limit
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 logger = logging.getLogger(__name__)
@@ -78,7 +79,7 @@ def _sse_format(event: dict) -> str:
     return f"event: {kind}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[Depends(chat_rate_limit)])
 async def chat(
     payload: ChatRequest,
     db: AsyncSession = Depends(get_db),
@@ -425,7 +426,7 @@ async def register_push_token(
     return success(message="推送 token 已注册")
 
 
-@router.post("/push/test")
+@router.post("/push/test", dependencies=[Depends(push_rate_limit)])
 async def push_test(db: AsyncSession = Depends(get_db)) -> dict:
     """验收端点：真发一条测试推送（force 跳过总开关，落库照常）。
 

@@ -8,6 +8,7 @@ import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.AiCacheDao
 import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.dao.GbHealthDailyDao
+import com.scheduleplan.data.local.dao.FocusSessionDao
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
@@ -46,6 +47,9 @@ object DatabaseModule {
 
     @Provides
     fun provideGbHealthDailyDao(database: AppDatabase): GbHealthDailyDao = database.gbHealthDailyDao()
+
+    @Provides
+    fun provideFocusSessionDao(database: AppDatabase): FocusSessionDao = database.focusSessionDao()
 
     @Provides
     fun providePlanDao(database: AppDatabase): PlanDao = database.planDao()
@@ -164,6 +168,58 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `focus_sessions` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`plan_id` INTEGER, `plan_title_snapshot` TEXT NOT NULL, " +
+                    "`main_tag_id` INTEGER, `main_tag_name_snapshot` TEXT NOT NULL, " +
+                    "`planned_start_at` INTEGER, `target_duration_sec` INTEGER NOT NULL, " +
+                    "`started_at` INTEGER NOT NULL, `ended_at` INTEGER, " +
+                    "`status` TEXT NOT NULL, `result` TEXT, `active_slot` INTEGER, " +
+                    "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, " +
+                    "FOREIGN KEY(`plan_id`) REFERENCES `plans`(`id`) " +
+                    "ON UPDATE NO ACTION ON DELETE SET NULL, " +
+                    "FOREIGN KEY(`main_tag_id`) REFERENCES `tags`(`id`) " +
+                    "ON UPDATE NO ACTION ON DELETE SET NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_focus_sessions_plan_id` " +
+                    "ON `focus_sessions` (`plan_id`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_focus_sessions_main_tag_id` " +
+                    "ON `focus_sessions` (`main_tag_id`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_focus_sessions_status` " +
+                    "ON `focus_sessions` (`status`)"
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_focus_sessions_active_slot` " +
+                    "ON `focus_sessions` (`active_slot`)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `focus_events` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`session_id` INTEGER NOT NULL, `type` TEXT NOT NULL, " +
+                    "`source` TEXT NOT NULL, `started_at` INTEGER NOT NULL, " +
+                    "`ended_at` INTEGER, `reason` TEXT, `open_marker` INTEGER, " +
+                    "FOREIGN KEY(`session_id`) REFERENCES `focus_sessions`(`id`) " +
+                    "ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_focus_events_session_id` " +
+                    "ON `focus_events` (`session_id`)"
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_focus_events_session_id_type_open_marker` " +
+                    "ON `focus_events` (`session_id`, `type`, `open_marker`)"
+            )
+        }
+    }
+
     internal val MIGRATIONS: Array<Migration> by lazy {
         arrayOf(
             MIGRATION_1_2,
@@ -175,7 +231,8 @@ object DatabaseModule {
             MIGRATION_7_8,
             MIGRATION_8_9,
             MIGRATION_9_10,
-            MIGRATION_10_11
+            MIGRATION_10_11,
+            MIGRATION_11_12
         )
     }
 }

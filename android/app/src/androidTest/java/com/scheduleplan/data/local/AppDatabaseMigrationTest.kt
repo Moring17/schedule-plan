@@ -24,13 +24,18 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesVersion1To11AndPreservesPlanData() {
-        migrateAndAssert("migration-1-11.db", 1)
+    fun migratesVersion1To12AndPreservesPlanData() {
+        migrateAndAssert("migration-1-12.db", 1)
     }
 
     @Test
-    fun migratesVersion10To11AndPreservesPlanData() {
-        migrateAndAssert("migration-10-11.db", 10)
+    fun migratesVersion10To12AndPreservesPlanData() {
+        migrateAndAssert("migration-10-12.db", 10)
+    }
+
+    @Test
+    fun migratesVersion11To12AndPreservesPlanData() {
+        migrateAndAssert("migration-11-12.db", 11)
     }
 
     private fun migrateAndAssert(name: String, legacyVersion: Int) {
@@ -56,6 +61,43 @@ class AppDatabaseMigrationTest {
             sqlite.query("SELECT COUNT(*) FROM gb_health_daily").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals(0, cursor.getInt(0))
+            }
+            sqlite.query("SELECT COUNT(*) FROM focus_sessions").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(0, cursor.getInt(0))
+            }
+            sqlite.query("SELECT COUNT(*) FROM focus_events").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(0, cursor.getInt(0))
+            }
+            sqlite.execSQL(
+                "INSERT INTO focus_sessions (" +
+                    "id, plan_id, plan_title_snapshot, main_tag_id, main_tag_name_snapshot, " +
+                    "planned_start_at, target_duration_sec, started_at, ended_at, status, result, " +
+                    "active_slot, created_at, updated_at) VALUES (" +
+                    "1, 1, 'historical plan', 1, 'historical tag', NULL, 1500, 1000, NULL, " +
+                    "'FOCUSING', NULL, 1, 1000, 1000)"
+            )
+            sqlite.execSQL(
+                "INSERT INTO focus_events (" +
+                    "id, session_id, type, source, started_at, ended_at, reason, open_marker) " +
+                    "VALUES (1, 1, 'SESSION_STARTED', 'USER', 1000, 1000, NULL, NULL)"
+            )
+            sqlite.execSQL("DELETE FROM tags WHERE id = 1")
+            sqlite.execSQL("DELETE FROM plans WHERE id = 1")
+            sqlite.query(
+                "SELECT plan_id, plan_title_snapshot, main_tag_id, main_tag_name_snapshot " +
+                    "FROM focus_sessions WHERE id = 1"
+            ).use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals(true, cursor.isNull(0))
+                assertEquals("historical plan", cursor.getString(1))
+                assertEquals(true, cursor.isNull(2))
+                assertEquals("historical tag", cursor.getString(3))
+            }
+            sqlite.query("SELECT COUNT(*) FROM focus_events WHERE session_id = 1").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(1, cursor.getInt(0))
             }
         } finally {
             database.close()

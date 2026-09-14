@@ -3,7 +3,7 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
@@ -14,11 +14,25 @@ from app.database import AsyncSessionLocal, engine
 from app.ai.heartbeat import run_heartbeat
 from app.ai.memory import backfill_embeddings
 from app.routers import ai, plans, stats, sync, tags
+from app.security import api_key_middleware
 from app.services.backup import backup_if_due
 from app.services.push import redeliver_pending
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
+
+
+def _cors_origins() -> list[str]:
+    """CORS 允许来源：显式白名单；留空则不带凭证的通用放行。
+
+    默认 `["*"]` 是为兼容局域网内旧客户端；建议显式配置
+    `CORS_ALLOW_ORIGINS` 收敛到实际来源（风险清单 R-02）。
+    """
+    raw = settings.CORS_ALLOW_ORIGINS.strip()
+    if not raw:
+        return ["*"]
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
 
 
 @asynccontextmanager
@@ -99,9 +113,14 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# 共享密钥护栏走中间件而非全局 dependencies，因为后者无法按路径豁免：
+# 健康检查必须保持无鉴权（App 端看门狗需在密钥缺失/错误时仍能探测服务存活），
+# 文档页也需在浏览器中可直接打开。见 app/security.py。
+app.middleware("http")(api_key_middleware)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_cors_origins(),
     allow_methods=["*"],
     allow_headers=["*"],
 )

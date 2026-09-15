@@ -24,4 +24,10 @@ sealed class Screen(val route: String) {
     data object TagManage : Screen("tag_manage")
     data object Search : Screen("search")
     data object HealthTrend : Screen("health_trend")
+    data object FocusConfig : Screen("focus_config?planId={planId}") {
+        fun createRoute(planId: Long? = null) = "focus_config?planId=${planId ?: 0L}"
+    }
+    data object FocusRun : Screen("focus_run/{sessionId}") {
+        fun createRoute(sessionId: Long) = "focus_run/$sessionId"
+    }
 }

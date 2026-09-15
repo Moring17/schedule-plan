@@ -30,6 +30,7 @@ sealed interface FocusCommandResult {
     data object ActiveSessionExists : FocusCommandResult
     data object NoActiveSession : FocusCommandResult
     data object PlanNotFound : FocusCommandResult
+    data object PlanNotEligible : FocusCommandResult
     data object TagNotFound : FocusCommandResult
     data object InvalidDuration : FocusCommandResult
     data object InvalidTransition : FocusCommandResult

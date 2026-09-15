@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.scheduleplan.domain.model.Plan
+import com.scheduleplan.domain.model.PlanStatus
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
@@ -48,6 +50,7 @@ import java.time.format.DateTimeFormatter
 fun PlanDetailScreen(
     onNavigateBack: () -> Unit,
     onNavigateToEdit: (Long) -> Unit,
+    onStartFocus: (Long) -> Unit,
     viewModel: PlanDetailViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -101,7 +104,7 @@ fun PlanDetailScreen(
                     )
                 }
                 uiState.plan != null -> {
-                    PlanDetailContent(plan = uiState.plan!!)
+                    PlanDetailContent(plan = uiState.plan!!, onStartFocus = onStartFocus)
                 }
             }
         }
@@ -136,7 +139,10 @@ fun PlanDetailScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlanDetailContent(plan: Plan) {
+private fun PlanDetailContent(
+    plan: Plan,
+    onStartFocus: (Long) -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -155,6 +161,16 @@ private fun PlanDetailContent(plan: Plan) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PriorityBadge(plan.priority)
             StatusBadge(plan.status)
+        }
+
+        if (plan.status != PlanStatus.COMPLETED && plan.status != PlanStatus.CANCELLED) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(
+                onClick = { onStartFocus(plan.id) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("以此计划开始专注")
+            }
         }
 
         Spacer(modifier = Modifier.height(16.dp))

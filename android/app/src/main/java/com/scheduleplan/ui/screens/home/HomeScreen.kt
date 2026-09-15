@@ -51,6 +51,7 @@ import java.util.Locale
 fun HomeScreen(
     onOpenSettings: () -> Unit = {},
     onOpenTrend: () -> Unit = {},
+    onStartFocus: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -65,6 +66,9 @@ fun HomeScreen(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             GreetingSection()
+        }
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            FocusStartCard(onStartFocus = onStartFocus)
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             GbSourceBanner(
@@ -143,6 +147,29 @@ fun HomeScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FocusStartCard(onStartFocus: () -> Unit) {
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("开始一次专注", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "选择计划、时长与主标签",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Button(onClick = onStartFocus) { Text("配置") }
         }
     }
 }

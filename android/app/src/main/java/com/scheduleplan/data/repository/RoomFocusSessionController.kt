@@ -22,6 +22,7 @@ import com.scheduleplan.domain.focus.FocusSessionEngine
 import com.scheduleplan.domain.focus.FocusSessionResult
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
 import com.scheduleplan.domain.focus.FocusSessionStatus
+import com.scheduleplan.domain.model.PlanStatus
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -65,6 +66,11 @@ class RoomFocusSessionController @Inject constructor(
             val plan = planDao.getPlanEntityById(command.planId)
                 ?.takeIf { it.deletedAt == null }
                 ?: return@withTransaction FocusCommandResult.PlanNotFound
+            if (plan.status == PlanStatus.COMPLETED.label ||
+                plan.status == PlanStatus.CANCELLED.label
+            ) {
+                return@withTransaction FocusCommandResult.PlanNotEligible
+            }
             val tag = tagDao.getTagById(command.mainTagId)
                 ?: return@withTransaction FocusCommandResult.TagNotFound
             val snapshot = FocusSessionEngine.start(

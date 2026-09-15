@@ -13,6 +13,7 @@ import com.scheduleplan.domain.focus.FocusClock
 import com.scheduleplan.domain.focus.FocusCommand
 import com.scheduleplan.domain.focus.FocusCommandResult
 import com.scheduleplan.domain.focus.FocusSessionStatus
+import com.scheduleplan.domain.model.PlanStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -79,6 +80,27 @@ class FocusSessionPersistenceTest {
         }
 
         assertTrue(rejected)
+    }
+
+    @Test
+    fun completedOrCancelledPlanCannotStartFocus() = runBlocking {
+        val completedPlanId = database.planDao().insertPlan(
+            PlanEntity(title = "Done", status = PlanStatus.COMPLETED.label)
+        )
+        val cancelledPlanId = database.planDao().insertPlan(
+            PlanEntity(title = "Cancelled", status = PlanStatus.CANCELLED.label)
+        )
+        val tagId = database.tagDao().insertTag(TagEntity(name = "Study"))
+
+        assertEquals(
+            FocusCommandResult.PlanNotEligible,
+            controller().execute(FocusCommand.Start(completedPlanId, tagId, 1_500))
+        )
+        assertEquals(
+            FocusCommandResult.PlanNotEligible,
+            controller().execute(FocusCommand.Start(cancelledPlanId, tagId, 1_500))
+        )
+        assertNull(controller().observeActiveSession().first())
     }
 
     private fun controller(): RoomFocusSessionController = RoomFocusSessionController(

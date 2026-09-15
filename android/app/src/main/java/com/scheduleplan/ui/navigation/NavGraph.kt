@@ -19,6 +19,7 @@ import com.scheduleplan.ui.screens.calendar.CalendarScreen
 import com.scheduleplan.ui.screens.diary.DiaryScreen
 import com.scheduleplan.ui.screens.health.HealthTrendScreen
 import com.scheduleplan.ui.screens.health.HealthSyncScreen
+import com.scheduleplan.ui.screens.focus.FocusConfigScreen
 import com.scheduleplan.ui.screens.memories.MemoriesScreen
 import com.scheduleplan.ui.screens.people.PeopleScreen
 import com.scheduleplan.ui.screens.model.ModelSettingsScreen
@@ -90,6 +91,9 @@ fun NavGraph(
                 onOpenTagManage = {
                     navController.navigateOnce(Screen.TagManage.route)
                 },
+                onStartFocus = {
+                    navController.navigateOnce(Screen.FocusConfig.createRoute())
+                },
                 requestedTab = requestedMainTab,
                 onRequestedTabConsumed = onMainTabHandled
             )
@@ -148,6 +152,26 @@ fun NavGraph(
                 onNavigateBack = navController::popBackStackSafely,
                 onNavigateToEdit = { id ->
                     navController.navigate(Screen.PlanEdit.createRoute(id))
+                },
+                onStartFocus = { id ->
+                    navController.navigateOnce(Screen.FocusConfig.createRoute(id))
+                }
+            )
+        }
+
+        composable(
+            route = Screen.FocusConfig.route,
+            arguments = listOf(
+                navArgument("planId") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                }
+            )
+        ) {
+            FocusConfigScreen(
+                onBack = navController::popBackStackSafely,
+                onCreatePlan = {
+                    navController.navigateOnce(Screen.PlanEdit.createRoute(0L))
                 }
             )
         }

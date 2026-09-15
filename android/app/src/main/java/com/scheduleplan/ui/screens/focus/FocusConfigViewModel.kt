@@ -1,0 +1,308 @@
+package com.scheduleplan.ui.screens.focus
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.scheduleplan.data.repository.PlanRepository
+import com.scheduleplan.data.repository.TagRepository
+import com.scheduleplan.domain.focus.FocusConfigPolicy
+import com.scheduleplan.domain.focus.FocusConfigResult
+import com.scheduleplan.domain.focus.FocusDurationOption
+import com.scheduleplan.domain.focus.FocusSessionController
+import com.scheduleplan.domain.focus.FocusSessionSnapshot
+import com.scheduleplan.domain.focus.FocusStartRequest
+import com.scheduleplan.domain.model.Plan
+import com.scheduleplan.domain.model.Tag
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class FocusConfigUiState(
+    val isLoading: Boolean = true,
+    val plans: List<Plan> = emptyList(),
+    val tags: List<Tag> = emptyList(),
+    val selectedPlanId: Long? = null,
+    val selectedMainTagId: Long? = null,
+    val suggestedTagId: Long? = null,
+    val durationOption: FocusDurationOption = FocusDurationOption.MINUTES_25,
+    val customMinutes: String = "",
+    val activeSession: FocusSessionSnapshot? = null,
+    val preparedRequest: FocusStartRequest? = null,
+    val message: String? = null,
+    val showTagEditor: Boolean = false,
+    val newTagDraft: String = "",
+    val pendingNewTagName: String? = null,
+    val isCreatingTag: Boolean = false,
+    val userSelectedTag: Boolean = false
+) {
+    val selectedPlan: Plan? get() = plans.firstOrNull { it.id == selectedPlanId }
+    val selectedMainTag: Tag? get() = tags.firstOrNull { it.id == selectedMainTagId }
+}
+
+@HiltViewModel
+class FocusConfigViewModel @Inject constructor(
+    savedStateHandle: SavedStateHandle,
+    private val planRepository: PlanRepository,
+    private val tagRepository: TagRepository,
+    private val focusSessionController: FocusSessionController
+) : ViewModel() {
+    private val routePlanId = savedStateHandle.get<Long>(ROUTE_PLAN_ID)?.takeIf { it > 0L }
+    private var routePlanValidationReported = false
+    private val savedState = savedStateHandle
+    private val initialDurationOption = savedStateHandle.get<String>(KEY_DURATION_OPTION)
+        ?.let { stored -> FocusDurationOption.entries.firstOrNull { it.name == stored } }
+        ?: FocusDurationOption.MINUTES_25
+
+    private val _uiState = MutableStateFlow(
+        FocusConfigUiState(
+            selectedPlanId = savedStateHandle.get<Long>(KEY_SELECTED_PLAN_ID) ?: routePlanId,
+            selectedMainTagId = savedStateHandle.get<Long>(KEY_SELECTED_TAG_ID),
+            durationOption = initialDurationOption,
+            customMinutes = savedStateHandle.get<String>(KEY_CUSTOM_MINUTES).orEmpty(),
+            userSelectedTag = savedStateHandle.get<Boolean>(KEY_USER_SELECTED_TAG) ?: false
+        )
+    )
+    val uiState: StateFlow<FocusConfigUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            combine(
+                planRepository.getAllPlans(),
+                tagRepository.getAllTags(),
+                focusSessionController.observeActiveSession()
+            ) { plans, tags, activeSession -> Triple(plans, tags, activeSession) }
+                .collect { (allPlans, tags, activeSession) ->
+                    val invalidRoutePlan = !routePlanValidationReported &&
+                        routePlanId != null &&
+                        FocusConfigPolicy.eligiblePlans(allPlans).none { it.id == routePlanId }
+                    if (invalidRoutePlan) routePlanValidationReported = true
+                    _uiState.update { previous ->
+                        val eligiblePlans = FocusConfigPolicy.eligiblePlans(allPlans)
+                        val selectedPlanId = previous.selectedPlanId
+                            ?.takeIf { id -> eligiblePlans.any { it.id == id } }
+                        val selectedPlan = eligiblePlans.firstOrNull { it.id == selectedPlanId }
+                        val suggestedTag = FocusConfigPolicy.recommendTag(selectedPlan, tags)
+                        val explicitTagId = previous.selectedMainTagId
+                            ?.takeIf { id -> tags.any { it.id == id } }
+                        val keepExplicitTag = previous.userSelectedTag && explicitTagId != null
+                        previous.copy(
+                            isLoading = false,
+                            plans = eligiblePlans,
+                            tags = tags,
+                            selectedPlanId = selectedPlanId,
+                            selectedMainTagId = if (keepExplicitTag) explicitTagId else suggestedTag?.id,
+                            suggestedTagId = suggestedTag?.id,
+                            activeSession = activeSession,
+                            userSelectedTag = keepExplicitTag,
+                            message = if (invalidRoutePlan) {
+                                "原计划已完成、已取消或不存在，请重新选择"
+                            } else {
+                                previous.message
+                            },
+                            preparedRequest = previous.preparedRequest?.takeIf {
+                                activeSession == null && it.planId == selectedPlanId &&
+                                    it.mainTagId == (if (keepExplicitTag) explicitTagId else suggestedTag?.id)
+                            }
+                        )
+                    }
+                    persistSelections()
+                }
+        }
+    }
+
+    fun selectPlan(planId: Long) {
+        _uiState.update { previous ->
+            val plan = previous.plans.firstOrNull { it.id == planId }
+            val suggestedTag = FocusConfigPolicy.recommendTag(plan, previous.tags)
+            previous.copy(
+                selectedPlanId = plan?.id,
+                selectedMainTagId = suggestedTag?.id,
+                suggestedTagId = suggestedTag?.id,
+                userSelectedTag = false,
+                preparedRequest = null,
+                message = null
+            )
+        }
+        persistSelections()
+    }
+
+    fun selectPresetDuration(option: FocusDurationOption) {
+        if (option == FocusDurationOption.CUSTOM) return
+        _uiState.update {
+            it.copy(durationOption = option, preparedRequest = null, message = null)
+        }
+        persistSelections()
+    }
+
+    fun selectCustomDuration() {
+        _uiState.update {
+            it.copy(durationOption = FocusDurationOption.CUSTOM, preparedRequest = null, message = null)
+        }
+        persistSelections()
+    }
+
+    fun updateCustomDuration(value: String) {
+        if (value.any { !it.isDigit() } || value.length > 3) return
+        _uiState.update {
+            it.copy(
+                durationOption = FocusDurationOption.CUSTOM,
+                customMinutes = value,
+                preparedRequest = null,
+                message = null
+            )
+        }
+        persistSelections()
+    }
+
+    fun selectMainTag(tagId: Long) {
+        _uiState.update { previous ->
+            previous.copy(
+                selectedMainTagId = tagId.takeIf { id -> previous.tags.any { it.id == id } },
+                userSelectedTag = true,
+                preparedRequest = null,
+                message = null
+            )
+        }
+        persistSelections()
+    }
+
+    fun openTagEditor() {
+        _uiState.update { it.copy(showTagEditor = true, message = null) }
+    }
+
+    fun updateNewTagDraft(value: String) {
+        _uiState.update { it.copy(newTagDraft = value.take(30), message = null) }
+    }
+
+    fun dismissTagEditor() {
+        _uiState.update { it.copy(showTagEditor = false, newTagDraft = "") }
+    }
+
+    fun requestCreateTag() {
+        val state = _uiState.value
+        val name = state.newTagDraft.trim()
+        if (name.isEmpty()) {
+            _uiState.update { it.copy(message = "标签名称不能为空") }
+            return
+        }
+        val duplicate = FocusConfigPolicy.findDuplicateTag(name, state.tags)
+        if (duplicate != null) {
+            _uiState.update {
+                it.copy(
+                    selectedMainTagId = duplicate.id,
+                    userSelectedTag = true,
+                    preparedRequest = null,
+                    showTagEditor = false,
+                    newTagDraft = "",
+                    message = "已选择现有标签「${duplicate.name}」"
+                )
+            }
+            persistSelections()
+            return
+        }
+        _uiState.update {
+            it.copy(showTagEditor = false, pendingNewTagName = name, message = null)
+        }
+    }
+
+    fun cancelCreateTag() {
+        _uiState.update {
+            it.copy(
+                showTagEditor = true,
+                pendingNewTagName = null,
+                isCreatingTag = false
+            )
+        }
+    }
+
+    fun confirmCreateTag() {
+        val name = _uiState.value.pendingNewTagName ?: return
+        if (_uiState.value.isCreatingTag) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatingTag = true) }
+            try {
+                val id = tagRepository.createTag(Tag(name = name))
+                _uiState.update { previous ->
+                    val createdTag = Tag(id = id, name = name)
+                    previous.copy(
+                        tags = if (previous.tags.any { it.id == id }) {
+                            previous.tags
+                        } else {
+                            previous.tags + createdTag
+                        },
+                        selectedMainTagId = id,
+                        userSelectedTag = true,
+                        preparedRequest = null,
+                        showTagEditor = false,
+                        newTagDraft = "",
+                        pendingNewTagName = null,
+                        isCreatingTag = false,
+                        message = "已创建并选择标签「$name」"
+                    )
+                }
+                persistSelections()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(isCreatingTag = false, message = e.message ?: "创建标签失败")
+                }
+            }
+        }
+    }
+
+    fun prepareStart() {
+        val state = _uiState.value
+        when (val result = FocusConfigPolicy.prepareStart(
+            selectedPlanId = state.selectedPlanId,
+            selectedTagId = state.selectedMainTagId,
+            durationOption = state.durationOption,
+            customMinutes = state.customMinutes,
+            plans = state.plans,
+            tags = state.tags,
+            hasActiveSession = state.activeSession != null
+        )) {
+            is FocusConfigResult.Ready -> _uiState.update {
+                it.copy(preparedRequest = result.request, message = "配置已确认，等待进入专注运行页")
+            }
+            FocusConfigResult.ActiveSessionExists -> showMessage("已有进行中的专注，暂不能再次开始")
+            FocusConfigResult.PlanRequired -> showMessage("请先选择计划")
+            FocusConfigResult.PlanNotEligible -> showMessage("该计划已完成、已取消或不存在")
+            FocusConfigResult.TagRequired -> showMessage("请选择一个主标签")
+            FocusConfigResult.TagNotFound -> showMessage("所选标签不存在，请重新选择")
+            FocusConfigResult.InvalidDuration -> showMessage("自定义时长需为 1–480 分钟")
+        }
+    }
+
+    fun consumeMessage() {
+        _uiState.update { it.copy(message = null) }
+    }
+
+    private fun showMessage(message: String) {
+        _uiState.update { it.copy(preparedRequest = null, message = message) }
+    }
+
+    private fun persistSelections() {
+        val state = _uiState.value
+        savedState[KEY_SELECTED_PLAN_ID] = state.selectedPlanId
+        savedState[KEY_SELECTED_TAG_ID] = state.selectedMainTagId
+        savedState[KEY_DURATION_OPTION] = state.durationOption.name
+        savedState[KEY_CUSTOM_MINUTES] = state.customMinutes
+        savedState[KEY_USER_SELECTED_TAG] = state.userSelectedTag
+    }
+
+    private companion object {
+        const val ROUTE_PLAN_ID = "planId"
+        const val KEY_SELECTED_PLAN_ID = "focus_selected_plan_id"
+        const val KEY_SELECTED_TAG_ID = "focus_selected_tag_id"
+        const val KEY_DURATION_OPTION = "focus_duration_option"
+        const val KEY_CUSTOM_MINUTES = "focus_custom_minutes"
+        const val KEY_USER_SELECTED_TAG = "focus_user_selected_tag"
+    }
+}

@@ -59,6 +59,7 @@ fun MainScreen(
     onOpenProactivity: () -> Unit,
     onOpenHealthTrend: () -> Unit,
     onOpenTagManage: () -> Unit,
+    onStartFocus: () -> Unit,
     requestedTab: AppMainTab? = null,
     onRequestedTabConsumed: () -> Unit = {}
 ) {
@@ -157,7 +158,8 @@ fun MainScreen(
                 when (tab) {
                     AppMainTab.HOME -> HomeScreen(
                         onOpenSettings = onOpenHealthSync,
-                        onOpenTrend = onOpenHealthTrend
+                        onOpenTrend = onOpenHealthTrend,
+                        onStartFocus = onStartFocus
                     )
                     AppMainTab.PARTNER -> ChatScreen()
                     AppMainTab.PLAN -> PlanListScreen(

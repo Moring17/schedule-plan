@@ -7,6 +7,8 @@ import com.scheduleplan.data.repository.PlanRepository
 import com.scheduleplan.data.repository.TagRepository
 import com.scheduleplan.domain.focus.FocusConfigPolicy
 import com.scheduleplan.domain.focus.FocusConfigResult
+import com.scheduleplan.domain.focus.FocusCommand
+import com.scheduleplan.domain.focus.FocusCommandResult
 import com.scheduleplan.domain.focus.FocusDurationOption
 import com.scheduleplan.domain.focus.FocusSessionController
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
@@ -39,7 +41,9 @@ data class FocusConfigUiState(
     val newTagDraft: String = "",
     val pendingNewTagName: String? = null,
     val isCreatingTag: Boolean = false,
-    val userSelectedTag: Boolean = false
+    val userSelectedTag: Boolean = false,
+    val isStarting: Boolean = false,
+    val startedSessionId: Long? = null
 ) {
     val selectedPlan: Plan? get() = plans.firstOrNull { it.id == selectedPlanId }
     val selectedMainTag: Tag? get() = tags.firstOrNull { it.id == selectedMainTagId }
@@ -65,7 +69,8 @@ class FocusConfigViewModel @Inject constructor(
             selectedMainTagId = savedStateHandle.get<Long>(KEY_SELECTED_TAG_ID),
             durationOption = initialDurationOption,
             customMinutes = savedStateHandle.get<String>(KEY_CUSTOM_MINUTES).orEmpty(),
-            userSelectedTag = savedStateHandle.get<Boolean>(KEY_USER_SELECTED_TAG) ?: false
+            userSelectedTag = savedStateHandle.get<Boolean>(KEY_USER_SELECTED_TAG) ?: false,
+            startedSessionId = savedStateHandle.get<Long>(KEY_STARTED_SESSION_ID)
         )
     )
     val uiState: StateFlow<FocusConfigUiState> = _uiState.asStateFlow()
@@ -257,8 +262,9 @@ class FocusConfigViewModel @Inject constructor(
         }
     }
 
-    fun prepareStart() {
+    fun startFocus() {
         val state = _uiState.value
+        if (state.isStarting) return
         when (val result = FocusConfigPolicy.prepareStart(
             selectedPlanId = state.selectedPlanId,
             selectedTagId = state.selectedMainTagId,
@@ -268,9 +274,7 @@ class FocusConfigViewModel @Inject constructor(
             tags = state.tags,
             hasActiveSession = state.activeSession != null
         )) {
-            is FocusConfigResult.Ready -> _uiState.update {
-                it.copy(preparedRequest = result.request, message = "配置已确认，等待进入专注运行页")
-            }
+            is FocusConfigResult.Ready -> executeStart(result.request)
             FocusConfigResult.ActiveSessionExists -> showMessage("已有进行中的专注，暂不能再次开始")
             FocusConfigResult.PlanRequired -> showMessage("请先选择计划")
             FocusConfigResult.PlanNotEligible -> showMessage("该计划已完成、已取消或不存在")
@@ -280,12 +284,61 @@ class FocusConfigViewModel @Inject constructor(
         }
     }
 
+    fun consumeStartedSession() {
+        savedState[KEY_STARTED_SESSION_ID] = null
+        _uiState.update { it.copy(startedSessionId = null) }
+    }
+
     fun consumeMessage() {
         _uiState.update { it.copy(message = null) }
     }
 
     private fun showMessage(message: String) {
-        _uiState.update { it.copy(preparedRequest = null, message = message) }
+        _uiState.update { it.copy(isStarting = false, preparedRequest = null, message = message) }
+    }
+
+    private fun executeStart(request: FocusStartRequest) {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(isStarting = true, preparedRequest = request, message = null)
+            }
+            when (val result = focusSessionController.execute(
+                FocusCommand.Start(
+                    planId = request.planId,
+                    mainTagId = request.mainTagId,
+                    targetDurationSec = request.targetDurationSec
+                )
+            )) {
+                is FocusCommandResult.Success -> {
+                    val sessionId = result.snapshot.session.id
+                    savedState[KEY_STARTED_SESSION_ID] = sessionId
+                    _uiState.update {
+                        it.copy(
+                            isStarting = false,
+                            preparedRequest = null,
+                            startedSessionId = sessionId
+                        )
+                    }
+                }
+                FocusCommandResult.ActiveSessionExists ->
+                    showMessage("已有进行中的专注，请恢复当前会话")
+                FocusCommandResult.PlanNotFound,
+                FocusCommandResult.PlanNotEligible ->
+                    showMessage("计划已完成、已取消或不存在，请重新选择")
+                FocusCommandResult.TagNotFound ->
+                    showMessage("所选标签不存在，请重新选择")
+                FocusCommandResult.InvalidDuration ->
+                    showMessage("专注时长无效，请重新设置")
+                is FocusCommandResult.PersistenceFailure ->
+                    showMessage(result.message ?: "创建专注会话失败")
+                FocusCommandResult.NoActiveSession,
+                FocusCommandResult.InvalidTransition,
+                FocusCommandResult.InvalidEventType,
+                FocusCommandResult.InvalidTimestamp,
+                is FocusCommandResult.NoChange ->
+                    showMessage("当前状态无法开始专注")
+            }
+        }
     }
 
     private fun persistSelections() {
@@ -304,5 +357,6 @@ class FocusConfigViewModel @Inject constructor(
         const val KEY_DURATION_OPTION = "focus_duration_option"
         const val KEY_CUSTOM_MINUTES = "focus_custom_minutes"
         const val KEY_USER_SELECTED_TAG = "focus_user_selected_tag"
+        const val KEY_STARTED_SESSION_ID = "focus_started_session_id"
     }
 }

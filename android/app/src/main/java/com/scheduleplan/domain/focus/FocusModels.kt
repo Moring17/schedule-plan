@@ -88,4 +88,29 @@ data class FocusSessionSnapshot(
 ) {
     fun effectiveFocusDurationMillis(atMillis: Long): Long =
         FocusDurationCalculator.effectiveFocusDurationMillis(this, atMillis)
+
+    fun timeProgress(atMillis: Long): FocusTimeProgress {
+        val elapsedMillis = effectiveFocusDurationMillis(atMillis)
+        val targetMillis = session.targetDurationSec.coerceAtLeast(0L) * 1_000L
+        val hasReachedTarget = elapsedMillis >= targetMillis
+        return FocusTimeProgress(
+            elapsedMillis = elapsedMillis,
+            targetMillis = targetMillis,
+            targetProgress = if (targetMillis == 0L) {
+                1f
+            } else {
+                (elapsedMillis.toDouble() / targetMillis).coerceIn(0.0, 1.0).toFloat()
+            },
+            hasReachedTarget = hasReachedTarget,
+            overtimeMillis = (elapsedMillis - targetMillis).coerceAtLeast(0L)
+        )
+    }
 }
+
+data class FocusTimeProgress(
+    val elapsedMillis: Long,
+    val targetMillis: Long,
+    val targetProgress: Float,
+    val hasReachedTarget: Boolean,
+    val overtimeMillis: Long
+)

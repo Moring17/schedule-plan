@@ -40,6 +40,9 @@ class RoomFocusSessionController @Inject constructor(
     override fun observeActiveSession(): Flow<FocusSessionSnapshot?> =
         focusSessionDao.observeActiveSession().map { it?.toDomain() }
 
+    override fun observeSession(sessionId: Long): Flow<FocusSessionSnapshot?> =
+        focusSessionDao.observeSession(sessionId).map { it?.toDomain() }
+
     override suspend fun execute(command: FocusCommand): FocusCommandResult = try {
         when (command) {
             is FocusCommand.Start -> start(command)

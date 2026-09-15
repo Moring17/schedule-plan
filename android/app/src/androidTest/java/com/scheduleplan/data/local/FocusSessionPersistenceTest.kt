@@ -51,6 +51,7 @@ class FocusSessionPersistenceTest {
 
         val started = controller.execute(FocusCommand.Start(planId, tagId, 1_500))
         assertTrue(started is FocusCommandResult.Success)
+        val sessionId = (started as FocusCommandResult.Success).snapshot.session.id
 
         val restored = controller().observeActiveSession().first()
         assertEquals(FocusSessionStatus.FOCUSING, restored?.session?.status)
@@ -65,6 +66,10 @@ class FocusSessionPersistenceTest {
         clock.now = 2_000
         assertTrue(controller.execute(FocusCommand.Complete) is FocusCommandResult.Success)
         assertNull(controller.observeActiveSession().first())
+        assertEquals(
+            FocusSessionStatus.COMPLETED,
+            controller.observeSession(sessionId).first()?.session?.status
+        )
     }
 
     @Test

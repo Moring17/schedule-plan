@@ -20,6 +20,7 @@ import com.scheduleplan.ui.screens.diary.DiaryScreen
 import com.scheduleplan.ui.screens.health.HealthTrendScreen
 import com.scheduleplan.ui.screens.health.HealthSyncScreen
 import com.scheduleplan.ui.screens.focus.FocusConfigScreen
+import com.scheduleplan.ui.screens.focus.FocusRunScreen
 import com.scheduleplan.ui.screens.memories.MemoriesScreen
 import com.scheduleplan.ui.screens.people.PeopleScreen
 import com.scheduleplan.ui.screens.model.ModelSettingsScreen
@@ -146,8 +147,7 @@ fun NavGraph(
         composable(
             route = Screen.PlanDetail.route,
             arguments = listOf(navArgument("planId") { type = NavType.LongType })
-        ) { backStackEntry ->
-            val planId = backStackEntry.arguments?.getLong("planId")
+        ) {
             PlanDetailScreen(
                 onNavigateBack = navController::popBackStackSafely,
                 onNavigateToEdit = { id ->
@@ -172,8 +172,17 @@ fun NavGraph(
                 onBack = navController::popBackStackSafely,
                 onCreatePlan = {
                     navController.navigateOnce(Screen.PlanEdit.createRoute(0L))
-                }
+                },
+                onSessionStarted = navController::navigateToFocusRun,
+                onResumeSession = navController::navigateToFocusRun
             )
+        }
+
+        composable(
+            route = Screen.FocusRun.route,
+            arguments = listOf(navArgument("sessionId") { type = NavType.LongType })
+        ) {
+            FocusRunScreen(onExit = navController::popBackStackSafely)
         }
 
         composable(
@@ -207,7 +216,8 @@ fun NavGraph(
     // 覆盖 NavHost 的通用返回处理：任何返回都至少保留主页面，避免快速切页时退空导航栈。
     BackHandler(
         enabled = currentBackStackEntry?.destination?.route != null &&
-            currentBackStackEntry?.destination?.route != Screen.Main.route
+            currentBackStackEntry?.destination?.route != Screen.Main.route &&
+            currentBackStackEntry?.destination?.route != Screen.FocusRun.route
     ) {
         navController.popBackStackSafely()
     }
@@ -227,6 +237,13 @@ fun NavGraph(
 private fun NavHostController.navigateOnce(route: String) {
     if (currentDestination?.route == route) return
     navigate(route) { launchSingleTop = true }
+}
+
+private fun NavHostController.navigateToFocusRun(sessionId: Long) {
+    navigate(Screen.FocusRun.createRoute(sessionId)) {
+        launchSingleTop = true
+        popUpTo(Screen.FocusConfig.route) { inclusive = true }
+    }
 }
 
 private fun NavHostController.popBackStackSafely() {

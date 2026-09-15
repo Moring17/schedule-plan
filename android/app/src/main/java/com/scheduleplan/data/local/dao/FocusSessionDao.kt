@@ -29,6 +29,10 @@ interface FocusSessionDao {
     fun observeActiveSession(): Flow<FocusSessionWithEvents?>
 
     @Transaction
+    @Query("SELECT * FROM focus_sessions WHERE id = :sessionId LIMIT 1")
+    fun observeSession(sessionId: Long): Flow<FocusSessionWithEvents?>
+
+    @Transaction
     @Query("SELECT * FROM focus_sessions WHERE active_slot = 1 LIMIT 1")
     suspend fun getActiveSession(): FocusSessionWithEvents?
 

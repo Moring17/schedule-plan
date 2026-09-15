@@ -55,6 +55,41 @@ class FocusDurationCalculatorTest {
         assertEquals(null, session.startDeviationMillis)
     }
 
+    @Test
+    fun positiveTimeProgressUsesEffectiveFocusDuration() {
+        val snapshot = snapshot(
+            endedAt = null,
+            events = listOf(
+                exclusion(3_000, 5_000, FocusEventType.MANUAL_PAUSE)
+            )
+        ).copy(
+            session = snapshot(endedAt = null, events = emptyList()).session.copy(
+                targetDurationSec = 10
+            )
+        )
+
+        val progress = snapshot.timeProgress(8_000)
+
+        assertEquals(5_000L, progress.elapsedMillis)
+        assertEquals(10_000L, progress.targetMillis)
+        assertEquals(0.5f, progress.targetProgress, 0.0001f)
+        assertEquals(false, progress.hasReachedTarget)
+        assertEquals(0L, progress.overtimeMillis)
+    }
+
+    @Test
+    fun positiveTimeProgressKeepsCountingAfterTarget() {
+        val base = snapshot(endedAt = null, events = emptyList())
+        val snapshot = base.copy(session = base.session.copy(targetDurationSec = 5))
+
+        val progress = snapshot.timeProgress(8_000)
+
+        assertEquals(7_000L, progress.elapsedMillis)
+        assertEquals(1f, progress.targetProgress, 0.0001f)
+        assertEquals(true, progress.hasReachedTarget)
+        assertEquals(2_000L, progress.overtimeMillis)
+    }
+
     private fun snapshot(endedAt: Long?, events: List<FocusEvent>): FocusSessionSnapshot =
         FocusSessionSnapshot(
             session = FocusSession(

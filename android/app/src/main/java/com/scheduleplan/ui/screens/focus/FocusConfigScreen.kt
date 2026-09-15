@@ -54,6 +54,8 @@ import com.scheduleplan.ui.components.GlassCard
 fun FocusConfigScreen(
     onBack: () -> Unit,
     onCreatePlan: () -> Unit,
+    onSessionStarted: (Long) -> Unit,
+    onResumeSession: (Long) -> Unit,
     viewModel: FocusConfigViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -63,6 +65,13 @@ fun FocusConfigScreen(
         uiState.message?.let { message ->
             snackbarHostState.showSnackbar(message)
             viewModel.consumeMessage()
+        }
+    }
+
+    LaunchedEffect(uiState.startedSessionId) {
+        uiState.startedSessionId?.let { sessionId ->
+            onSessionStarted(sessionId)
+            viewModel.consumeStartedSession()
         }
     }
 
@@ -98,7 +107,7 @@ fun FocusConfigScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                text = "选择计划、时长和本次专注的主标签。C2 只确认配置，不会提前创建专注记录。",
+                text = "选择计划、目标时长和本次专注的主标签。开始后计时将从 00:00 正向累计。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -117,6 +126,14 @@ fun FocusConfigScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            onResumeSession(uiState.activeSession!!.session.id)
+                        }
+                    ) {
+                        Text("恢复当前专注")
+                    }
                 }
             }
 
@@ -229,28 +246,12 @@ fun FocusConfigScreen(
                 )
             }
 
-            uiState.preparedRequest?.let { request ->
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("配置已确认", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(6.dp))
-                    Text("计划：${uiState.selectedPlan?.title.orEmpty()}")
-                    Text("主标签：${uiState.selectedMainTag?.name.orEmpty()}")
-                    Text("目标时长：${request.targetDurationSec / 60} 分钟")
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "启动与计时将在 C3 的运行页完成。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
             Button(
-                onClick = viewModel::prepareStart,
-                enabled = uiState.activeSession == null,
+                onClick = viewModel::startFocus,
+                enabled = uiState.activeSession == null && !uiState.isStarting,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("确认配置")
+                Text(if (uiState.isStarting) "正在启动…" else "开始专注")
             }
         }
     }

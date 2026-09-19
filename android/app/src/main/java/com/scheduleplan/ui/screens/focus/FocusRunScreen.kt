@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,19 +39,88 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.scheduleplan.domain.focus.FocusProtectionState
 import com.scheduleplan.domain.focus.FocusSessionStatus
+import com.scheduleplan.domain.focus.isProtected
 import com.scheduleplan.ui.components.GlassCard
+import com.scheduleplan.ui.focus.FocusProtectionController
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FocusRunScreen(
+    protectionController: FocusProtectionController,
     onExit: () -> Unit,
     viewModel: FocusRunViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val observedProtectionState by protectionController.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val session = uiState.snapshot?.session
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val releaseAndExit = {
+        protectionController.release()
+        onExit()
+    }
+
+    DisposableEffect(session?.isActive) {
+        protectionController.setImmersive(session?.isActive == true)
+        onDispose { protectionController.setImmersive(false) }
+    }
+
+    DisposableEffect(lifecycleOwner, session?.isActive) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (session?.isActive == true) {
+                when (event) {
+                    Lifecycle.Event.ON_STOP -> {
+                        protectionController.refresh()
+                        viewModel.onHostStopped(protectionController.state.value)
+                    }
+                    Lifecycle.Event.ON_RESUME -> {
+                        protectionController.refresh()
+                        viewModel.onHostResumed()
+                    }
+                    else -> Unit
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(observedProtectionState, session?.isActive) {
+        if (session?.isActive == true) {
+            viewModel.onProtectionObserved(observedProtectionState)
+        }
+    }
+
+    LaunchedEffect(session?.id, session?.isActive) {
+        if (session?.isActive == true) {
+            protectionController.refresh()
+            viewModel.onHostResumed()
+            while (true) {
+                delay(PROTECTION_REFRESH_INTERVAL_MILLIS)
+                protectionController.refresh()
+            }
+        }
+    }
+
+    LaunchedEffect(session?.status) {
+        if (session != null && !session.isActive) {
+            protectionController.release()
+        }
+    }
+
+    LaunchedEffect(observedProtectionState, session?.isActive) {
+        val currentProtectionState = observedProtectionState
+        if (session?.isActive != true && currentProtectionState is FocusProtectionState.Error) {
+            viewModel.notifyProtectionFailure(currentProtectionState.message)
+        }
+    }
 
     LaunchedEffect(uiState.message) {
         uiState.message?.let { message ->
@@ -63,7 +133,7 @@ fun FocusRunScreen(
         if (session?.isActive == true) {
             viewModel.notifyBackBlocked()
         } else {
-            onExit()
+            releaseAndExit()
         }
     }
 
@@ -100,7 +170,7 @@ fun FocusRunScreen(
                     textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = onExit) { Text("返回") }
+                Button(onClick = releaseAndExit) { Text("返回") }
             }
             session != null -> FocusRunContent(
                 uiState = uiState,
@@ -108,7 +178,7 @@ fun FocusRunScreen(
                 onResume = viewModel::resume,
                 onRequestComplete = viewModel::requestComplete,
                 onRequestEnd = viewModel::requestEnd,
-                onExit = onExit,
+                onExit = releaseAndExit,
                 modifier = Modifier.padding(padding)
             )
         }
@@ -138,6 +208,34 @@ fun FocusRunScreen(
             }
         )
         null -> Unit
+    }
+
+    if (session?.isActive == true && !observedProtectionState.isProtected) {
+        val canRequest = observedProtectionState is FocusProtectionState.Off ||
+            observedProtectionState is FocusProtectionState.Error
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("需要屏幕固定") },
+            text = {
+                Text(
+                    when (val state = observedProtectionState) {
+                        FocusProtectionState.Requesting -> "请在系统界面确认屏幕固定。"
+                        FocusProtectionState.DeviceLocked ->
+                            "设备当前已锁定。解锁后请重新进入屏幕固定。"
+                        is FocusProtectionState.Error -> state.message
+                        else -> "屏幕固定已解除，这段时间不会计入有效专注。重新固定后继续计时。"
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = protectionController::requestEnter,
+                    enabled = canRequest
+                ) {
+                    Text(if (canRequest) "重新固定" else "等待系统确认")
+                }
+            }
+        )
     }
 }
 
@@ -290,3 +388,5 @@ private fun formatFocusTime(millis: Long): String {
         String.format(Locale.US, "%02d:%02d", minutes, seconds)
     }
 }
+
+private const val PROTECTION_REFRESH_INTERVAL_MILLIS = 1_000L

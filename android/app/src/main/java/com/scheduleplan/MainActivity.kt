@@ -25,6 +25,7 @@ import com.scheduleplan.data.notification.NotificationNavigation
 import com.scheduleplan.data.prefs.ThemePreferences
 import com.scheduleplan.data.prefs.ThemeSettings
 import com.scheduleplan.data.repository.AiFeaturesRepository
+import com.scheduleplan.ui.focus.AndroidFocusProtectionController
 import com.scheduleplan.ui.navigation.NavGraph
 import com.scheduleplan.ui.navigation.Screen
 import com.scheduleplan.ui.shell.AppMainTab
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private val notificationTarget = MutableStateFlow<NotificationNavigation.Target?>(null)
     private val requestedMainTab = MutableStateFlow<AppMainTab?>(null)
     private val initialThemeSettings = mutableStateOf<ThemeSettings?>(null)
+    private lateinit var focusProtectionController: AndroidFocusProtectionController
 
     @Inject
     lateinit var aiFeaturesRepository: AiFeaturesRepository
@@ -54,6 +56,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
+        focusProtectionController = AndroidFocusProtectionController(this)
         splashScreen.setKeepOnScreenCondition { initialThemeSettings.value == null }
         enableEdgeToEdge()
         requestNotificationPermissionIfNeeded()
@@ -75,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     val requestedTab by requestedMainTab.collectAsStateWithLifecycle()
                     NavGraph(
                         navController = navController,
+                        focusProtectionController = focusProtectionController,
                         requestedMainTab = requestedTab,
                         onMainTabHandled = { requestedMainTab.value = null }
                     )
@@ -118,6 +122,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        focusProtectionController.onHostResumed()
         fetchNewAiNotifications()
     }
 

@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.scheduleplan.domain.focus.FocusClock
 import com.scheduleplan.domain.focus.FocusCommand
 import com.scheduleplan.domain.focus.FocusCommandResult
+import com.scheduleplan.domain.focus.FocusProtectionEventPolicy
+import com.scheduleplan.domain.focus.FocusProtectionSignal
+import com.scheduleplan.domain.focus.FocusProtectionState
 import com.scheduleplan.domain.focus.FocusSessionController
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -19,6 +22,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 enum class FocusRunConfirmation {
     COMPLETE,
@@ -33,6 +38,7 @@ data class FocusRunUiState(
     val targetProgress: Float = 0f,
     val hasReachedTarget: Boolean = false,
     val overtimeMillis: Long = 0L,
+    val protectionState: FocusProtectionState = FocusProtectionState.Off,
     val isCommandRunning: Boolean = false,
     val confirmation: FocusRunConfirmation? = null,
     val message: String? = null,
@@ -47,6 +53,7 @@ class FocusRunViewModel @Inject constructor(
 ) : ViewModel() {
     private val sessionId = savedStateHandle.get<Long>(ROUTE_SESSION_ID) ?: 0L
     private val _uiState = MutableStateFlow(FocusRunUiState())
+    private val protectionSignalMutex = Mutex()
     val uiState: StateFlow<FocusRunUiState> = _uiState.asStateFlow()
 
     init {
@@ -93,6 +100,23 @@ class FocusRunViewModel @Inject constructor(
 
     fun consumeMessage() {
         _uiState.update { it.copy(message = null) }
+    }
+
+    fun notifyProtectionFailure(message: String) {
+        showProtectionError(message)
+    }
+
+    fun onProtectionObserved(state: FocusProtectionState) {
+        _uiState.update { it.copy(protectionState = state) }
+        dispatchProtectionSignal(FocusProtectionSignal.ProtectionObserved(state))
+    }
+
+    fun onHostStopped(state: FocusProtectionState) {
+        dispatchProtectionSignal(FocusProtectionSignal.HostStopped(state))
+    }
+
+    fun onHostResumed() {
+        dispatchProtectionSignal(FocusProtectionSignal.HostResumed)
     }
 
     private fun observeSession() {
@@ -156,6 +180,45 @@ class FocusRunViewModel @Inject constructor(
                 showCommandError(e.message ?: "专注状态操作失败")
             }
         }
+    }
+
+    private fun dispatchProtectionSignal(signal: FocusProtectionSignal) {
+        viewModelScope.launch {
+            protectionSignalMutex.withLock {
+                val snapshot = _uiState.value.snapshot ?: return@withLock
+                FocusProtectionEventPolicy.commandsFor(snapshot, signal).forEach { command ->
+                    when (val result = focusSessionController.execute(command)) {
+                        is FocusCommandResult.Success -> updateFromProtection(result.snapshot)
+                        is FocusCommandResult.NoChange -> updateFromProtection(result.snapshot)
+                        FocusCommandResult.NoActiveSession -> Unit
+                        is FocusCommandResult.PersistenceFailure ->
+                            showProtectionError(result.message ?: "保存屏幕固定状态失败")
+                        FocusCommandResult.InvalidTimestamp ->
+                            showProtectionError("设备时间异常，屏幕固定事件尚未保存")
+                        else -> showProtectionError("屏幕固定状态记录失败")
+                    }
+                }
+            }
+        }
+    }
+
+    private fun updateFromProtection(snapshot: FocusSessionSnapshot) {
+        val progress = snapshot.timeProgress(clock.nowMillis())
+        _uiState.update {
+            it.copy(
+                snapshot = snapshot,
+                elapsedMillis = progress.elapsedMillis,
+                targetMillis = progress.targetMillis,
+                targetProgress = progress.targetProgress,
+                hasReachedTarget = progress.hasReachedTarget,
+                overtimeMillis = progress.overtimeMillis,
+                error = null
+            )
+        }
+    }
+
+    private fun showProtectionError(message: String) {
+        _uiState.update { it.copy(message = message) }
     }
 
     private fun updateFromResult(snapshot: FocusSessionSnapshot) {

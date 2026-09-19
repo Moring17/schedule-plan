@@ -62,6 +62,15 @@ class FocusConfigViewModel @Inject constructor(
     private val initialDurationOption = savedStateHandle.get<String>(KEY_DURATION_OPTION)
         ?.let { stored -> FocusDurationOption.entries.firstOrNull { it.name == stored } }
         ?: FocusDurationOption.MINUTES_25
+    private val restoredRequest = savedStateHandle.get<Long>(KEY_PENDING_PLAN_ID)?.let { planId ->
+        val tagId = savedStateHandle.get<Long>(KEY_PENDING_TAG_ID)
+        val durationSec = savedStateHandle.get<Long>(KEY_PENDING_DURATION_SEC)
+        if (tagId != null && durationSec != null) {
+            FocusStartRequest(planId, tagId, durationSec)
+        } else {
+            null
+        }
+    }
 
     private val _uiState = MutableStateFlow(
         FocusConfigUiState(
@@ -70,6 +79,8 @@ class FocusConfigViewModel @Inject constructor(
             durationOption = initialDurationOption,
             customMinutes = savedStateHandle.get<String>(KEY_CUSTOM_MINUTES).orEmpty(),
             userSelectedTag = savedStateHandle.get<Boolean>(KEY_USER_SELECTED_TAG) ?: false,
+            preparedRequest = restoredRequest,
+            isStarting = restoredRequest != null,
             startedSessionId = savedStateHandle.get<Long>(KEY_STARTED_SESSION_ID)
         )
     )
@@ -274,7 +285,7 @@ class FocusConfigViewModel @Inject constructor(
             tags = state.tags,
             hasActiveSession = state.activeSession != null
         )) {
-            is FocusConfigResult.Ready -> executeStart(result.request)
+            is FocusConfigResult.Ready -> prepareStart(result.request)
             FocusConfigResult.ActiveSessionExists -> showMessage("已有进行中的专注，暂不能再次开始")
             FocusConfigResult.PlanRequired -> showMessage("请先选择计划")
             FocusConfigResult.PlanNotEligible -> showMessage("该计划已完成、已取消或不存在")
@@ -293,15 +304,35 @@ class FocusConfigViewModel @Inject constructor(
         _uiState.update { it.copy(message = null) }
     }
 
+    fun onProtectionReady() {
+        val request = _uiState.value.preparedRequest ?: return
+        clearPreparedRequest()
+        _uiState.update { it.copy(preparedRequest = null) }
+        executeStart(request)
+    }
+
+    fun onProtectionFailed(message: String) {
+        if (_uiState.value.preparedRequest == null) return
+        clearPreparedRequest()
+        showMessage(message)
+    }
+
     private fun showMessage(message: String) {
+        clearPreparedRequest()
         _uiState.update { it.copy(isStarting = false, preparedRequest = null, message = message) }
+    }
+
+    private fun prepareStart(request: FocusStartRequest) {
+        savedState[KEY_PENDING_PLAN_ID] = request.planId
+        savedState[KEY_PENDING_TAG_ID] = request.mainTagId
+        savedState[KEY_PENDING_DURATION_SEC] = request.targetDurationSec
+        _uiState.update {
+            it.copy(isStarting = true, preparedRequest = request, message = null)
+        }
     }
 
     private fun executeStart(request: FocusStartRequest) {
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(isStarting = true, preparedRequest = request, message = null)
-            }
             when (val result = focusSessionController.execute(
                 FocusCommand.Start(
                     planId = request.planId,
@@ -341,6 +372,12 @@ class FocusConfigViewModel @Inject constructor(
         }
     }
 
+    private fun clearPreparedRequest() {
+        savedState[KEY_PENDING_PLAN_ID] = null
+        savedState[KEY_PENDING_TAG_ID] = null
+        savedState[KEY_PENDING_DURATION_SEC] = null
+    }
+
     private fun persistSelections() {
         val state = _uiState.value
         savedState[KEY_SELECTED_PLAN_ID] = state.selectedPlanId
@@ -358,5 +395,8 @@ class FocusConfigViewModel @Inject constructor(
         const val KEY_CUSTOM_MINUTES = "focus_custom_minutes"
         const val KEY_USER_SELECTED_TAG = "focus_user_selected_tag"
         const val KEY_STARTED_SESSION_ID = "focus_started_session_id"
+        const val KEY_PENDING_PLAN_ID = "focus_pending_plan_id"
+        const val KEY_PENDING_TAG_ID = "focus_pending_tag_id"
+        const val KEY_PENDING_DURATION_SEC = "focus_pending_duration_sec"
     }
 }

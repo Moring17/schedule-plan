@@ -30,11 +30,13 @@ import com.scheduleplan.ui.screens.theme.ThemeSettingsScreen
 import com.scheduleplan.ui.screens.whispers.WhispersScreen
 import com.scheduleplan.ui.screens.search.SearchScreen
 import com.scheduleplan.ui.screens.tag.TagManageScreen
+import com.scheduleplan.ui.focus.FocusProtectionController
 import com.scheduleplan.ui.shell.AppMainTab
 
 @Composable
 fun NavGraph(
     navController: NavHostController,
+    focusProtectionController: FocusProtectionController,
     requestedMainTab: AppMainTab? = null,
     onMainTabHandled: () -> Unit = {}
 ) {
@@ -169,6 +171,7 @@ fun NavGraph(
             )
         ) {
             FocusConfigScreen(
+                protectionController = focusProtectionController,
                 onBack = navController::popBackStackSafely,
                 onCreatePlan = {
                     navController.navigateOnce(Screen.PlanEdit.createRoute(0L))
@@ -182,7 +185,10 @@ fun NavGraph(
             route = Screen.FocusRun.route,
             arguments = listOf(navArgument("sessionId") { type = NavType.LongType })
         ) {
-            FocusRunScreen(onExit = navController::popBackStackSafely)
+            FocusRunScreen(
+                protectionController = focusProtectionController,
+                onExit = navController::popBackStackSafely
+            )
         }
 
         composable(

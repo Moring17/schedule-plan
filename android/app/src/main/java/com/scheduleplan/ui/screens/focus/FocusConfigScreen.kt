@@ -47,11 +47,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.scheduleplan.domain.focus.FocusDurationOption
+import com.scheduleplan.domain.focus.FocusProtectionState
+import com.scheduleplan.domain.focus.isProtected
 import com.scheduleplan.ui.components.GlassCard
+import com.scheduleplan.ui.focus.FocusProtectionController
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FocusConfigScreen(
+    protectionController: FocusProtectionController,
     onBack: () -> Unit,
     onCreatePlan: () -> Unit,
     onSessionStarted: (Long) -> Unit,
@@ -60,6 +65,21 @@ fun FocusConfigScreen(
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.preparedRequest) {
+        uiState.preparedRequest ?: return@LaunchedEffect
+        protectionController.requestEnter()
+        val currentProtectionState = protectionController.state.first { state ->
+            state !is FocusProtectionState.Requesting
+        }
+        when {
+            currentProtectionState.isProtected -> viewModel.onProtectionReady()
+            currentProtectionState is FocusProtectionState.DeviceLocked ->
+                viewModel.onProtectionFailed("请先解锁设备，再开始专注")
+            currentProtectionState is FocusProtectionState.Error ->
+                viewModel.onProtectionFailed(currentProtectionState.message)
+        }
+    }
 
     LaunchedEffect(uiState.message) {
         uiState.message?.let { message ->
@@ -253,6 +273,12 @@ fun FocusConfigScreen(
             ) {
                 Text(if (uiState.isStarting) "正在启动…" else "开始专注")
             }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "开始前会请求系统屏幕固定。设备仍可正常息屏和锁定；主动解除固定会记为异常退出时间。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 

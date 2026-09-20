@@ -1,6 +1,8 @@
 package com.scheduleplan.di
 
 import com.scheduleplan.data.repository.RoomFocusSessionController
+import com.scheduleplan.data.sync.PlanSyncScheduler
+import com.scheduleplan.data.sync.SyncScheduler
 import com.scheduleplan.domain.focus.FocusClock
 import com.scheduleplan.domain.focus.FocusSessionController
 import dagger.Binds
@@ -18,6 +20,12 @@ abstract class FocusModule {
     abstract fun bindFocusSessionController(
         implementation: RoomFocusSessionController
     ): FocusSessionController
+
+    @Binds
+    @Singleton
+    abstract fun bindPlanSyncScheduler(
+        implementation: SyncScheduler
+    ): PlanSyncScheduler
 
     companion object {
         @Provides

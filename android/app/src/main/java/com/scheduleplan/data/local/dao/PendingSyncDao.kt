@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import com.scheduleplan.data.local.entity.PendingSyncEntity
 import com.scheduleplan.data.local.entity.PlanEntity
 import kotlinx.coroutines.flow.Flow
@@ -31,4 +32,26 @@ interface PendingSyncDao {
 
     @Query("DELETE FROM pending_syncs WHERE entity_type = :entityType AND action = :action AND entity_id = :entityId")
     suspend fun deleteByEntity(entityType: String, action: String, entityId: Long)
+
+    @Transaction
+    suspend fun replaceEntityAction(
+        entityType: String,
+        action: String,
+        entityId: Long,
+        serverId: Long?,
+        createdAt: Long = System.currentTimeMillis()
+    ) {
+        listOf("create", "update", "delete").forEach { existingAction ->
+            deleteByEntity(entityType, existingAction, entityId)
+        }
+        insert(
+            PendingSyncEntity(
+                entityType = entityType,
+                action = action,
+                entityId = entityId,
+                serverId = serverId,
+                createdAt = createdAt
+            )
+        )
+    }
 }

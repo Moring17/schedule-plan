@@ -112,6 +112,48 @@ class FocusRunViewModelTest {
         viewModel.viewModelScope.cancel()
     }
 
+    @Test
+    fun `missing linked plan explains how to end the session`() = runTest(dispatcher) {
+        val controller = FakeFocusSessionController(snapshot()) {
+            FocusCommandResult.PlanNotFound
+        }
+        val viewModel = viewModel(controller, MutableClock(1_000))
+        runCurrent()
+
+        viewModel.confirmComplete()
+        runCurrent()
+
+        val message = viewModel.uiState.value.message
+        val isCommandRunning = viewModel.uiState.value.isCommandRunning
+        viewModel.viewModelScope.cancel()
+        assertEquals(
+            "关联计划已不存在，无法标记完成；可先中断，再结束本次专注",
+            message
+        )
+        assertFalse(isCommandRunning)
+    }
+
+    @Test
+    fun `cancelled linked plan explains how to end the session`() = runTest(dispatcher) {
+        val controller = FakeFocusSessionController(snapshot()) {
+            FocusCommandResult.PlanNotEligible
+        }
+        val viewModel = viewModel(controller, MutableClock(1_000))
+        runCurrent()
+
+        viewModel.confirmComplete()
+        runCurrent()
+
+        val message = viewModel.uiState.value.message
+        val isCommandRunning = viewModel.uiState.value.isCommandRunning
+        viewModel.viewModelScope.cancel()
+        assertEquals(
+            "关联计划已取消，无法标记完成；可先中断，再结束本次专注",
+            message
+        )
+        assertFalse(isCommandRunning)
+    }
+
     private fun viewModel(
         controller: FocusSessionController,
         clock: FocusClock

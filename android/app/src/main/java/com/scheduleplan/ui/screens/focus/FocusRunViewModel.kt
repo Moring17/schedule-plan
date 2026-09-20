@@ -164,11 +164,15 @@ class FocusRunViewModel @Inject constructor(
                     FocusCommandResult.NoActiveSession -> showCommandError("当前没有进行中的专注")
                     FocusCommandResult.InvalidTransition -> showCommandError("当前状态不允许此操作")
                     FocusCommandResult.InvalidTimestamp -> showCommandError("设备时间异常，请稍后重试")
+                    FocusCommandResult.PlanNotFound -> showCommandError(
+                        "关联计划已不存在，无法标记完成；可先中断，再结束本次专注"
+                    )
+                    FocusCommandResult.PlanNotEligible -> showCommandError(
+                        "关联计划已取消，无法标记完成；可先中断，再结束本次专注"
+                    )
                     is FocusCommandResult.PersistenceFailure ->
                         showCommandError(result.message ?: "保存专注状态失败")
                     FocusCommandResult.ActiveSessionExists,
-                    FocusCommandResult.PlanNotFound,
-                    FocusCommandResult.PlanNotEligible,
                     FocusCommandResult.TagNotFound,
                     FocusCommandResult.InvalidDuration,
                     FocusCommandResult.InvalidEventType ->

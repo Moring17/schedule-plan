@@ -352,16 +352,11 @@ class PlanRepository @Inject constructor(
         ).map { it.toDomain() }
 
     private suspend fun enqueuePlanSync(action: String, planId: Long, serverId: Long? = null) {
-        listOf("create", "update", "delete").forEach { existingAction ->
-            pendingSyncDao.deleteByEntity("plan", existingAction, planId)
-        }
-        pendingSyncDao.insert(
-            PendingSyncEntity(
-                entityType = "plan",
-                action = action,
-                entityId = planId,
-                serverId = serverId
-            )
+        pendingSyncDao.replaceEntityAction(
+            entityType = "plan",
+            action = action,
+            entityId = planId,
+            serverId = serverId
         )
     }
 

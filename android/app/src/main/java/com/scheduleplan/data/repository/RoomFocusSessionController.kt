@@ -2,8 +2,10 @@ package com.scheduleplan.data.repository
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
+import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.FocusSessionDao
+import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.TagDao
 import com.scheduleplan.data.local.entity.FocusEventEntity
@@ -23,6 +25,8 @@ import com.scheduleplan.domain.focus.FocusSessionResult
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
 import com.scheduleplan.domain.focus.FocusSessionStatus
 import com.scheduleplan.domain.model.PlanStatus
+import com.scheduleplan.data.sync.PlanSyncScheduler
+import java.util.logging.Logger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -35,8 +39,12 @@ class RoomFocusSessionController @Inject constructor(
     private val focusSessionDao: FocusSessionDao,
     private val planDao: PlanDao,
     private val tagDao: TagDao,
+    private val pendingSyncDao: PendingSyncDao,
+    private val planSyncScheduler: PlanSyncScheduler,
     private val clock: FocusClock
 ) : FocusSessionController {
+    private val logger = Logger.getLogger(RoomFocusSessionController::class.java.name)
+
     override fun observeActiveSession(): Flow<FocusSessionSnapshot?> =
         focusSessionDao.observeActiveSession().map { it?.toDomain() }
 
@@ -46,6 +54,7 @@ class RoomFocusSessionController @Inject constructor(
     override suspend fun execute(command: FocusCommand): FocusCommandResult = try {
         when (command) {
             is FocusCommand.Start -> start(command)
+            FocusCommand.Complete -> complete()
             else -> transition(command)
         }
     } catch (e: CancellationException) {
@@ -114,6 +123,100 @@ class RoomFocusSessionController @Inject constructor(
             }
         }
 
+    private suspend fun complete(): FocusCommandResult {
+        val commit = database.withTransaction {
+            val stored = focusSessionDao.getActiveSession()
+                ?: return@withTransaction FocusCompletionCommit(
+                    FocusCommandResult.NoActiveSession,
+                    syncQueued = false
+                )
+            val snapshot = stored.toDomain()
+            val planId = snapshot.session.planId
+                ?: return@withTransaction FocusCompletionCommit(
+                    FocusCommandResult.PlanNotFound,
+                    syncQueued = false
+                )
+            val plan = planDao.getPlanEntityById(planId)
+                ?.takeIf { it.deletedAt == null }
+                ?: return@withTransaction FocusCompletionCommit(
+                    FocusCommandResult.PlanNotFound,
+                    syncQueued = false
+                )
+            if (plan.status == PlanStatus.CANCELLED.label) {
+                return@withTransaction FocusCompletionCommit(
+                    FocusCommandResult.PlanNotEligible,
+                    syncQueued = false
+                )
+            }
+
+            val nowMillis = clock.nowMillis()
+            when (val result = FocusSessionEngine.transition(
+                snapshot,
+                FocusCommand.Complete,
+                nowMillis
+            )) {
+                FocusEngineResult.InvalidTransition -> FocusCompletionCommit(
+                    FocusCommandResult.InvalidTransition,
+                    syncQueued = false
+                )
+                FocusEngineResult.InvalidEventType -> FocusCompletionCommit(
+                    FocusCommandResult.InvalidEventType,
+                    syncQueued = false
+                )
+                FocusEngineResult.InvalidTimestamp -> FocusCompletionCommit(
+                    FocusCommandResult.InvalidTimestamp,
+                    syncQueued = false
+                )
+                is FocusEngineResult.NoChange -> FocusCompletionCommit(
+                    FocusCommandResult.NoChange(result.snapshot),
+                    syncQueued = false
+                )
+                is FocusEngineResult.Applied -> {
+                    persistTransition(result.snapshot)
+                    val syncQueued = plan.status != PlanStatus.COMPLETED.label &&
+                        BuildConfig.BACKEND_ENABLED
+                    if (plan.status != PlanStatus.COMPLETED.label) {
+                        planDao.updatePlan(
+                            plan.copy(
+                                status = PlanStatus.COMPLETED.label,
+                                isSynced = false,
+                                updatedAt = nowMillis
+                            )
+                        )
+                        if (syncQueued) {
+                            pendingSyncDao.replaceEntityAction(
+                                entityType = "plan",
+                                action = if (plan.serverId == null) "create" else "update",
+                                entityId = plan.id,
+                                serverId = plan.serverId,
+                                createdAt = nowMillis
+                            )
+                        }
+                    }
+                    FocusCompletionCommit(
+                        result = FocusCommandResult.Success(
+                            requireNotNull(
+                                focusSessionDao.getSession(result.snapshot.session.id)
+                            ).toDomain()
+                        ),
+                        syncQueued = syncQueued
+                    )
+                }
+            }
+        }
+
+        if (commit.syncQueued) {
+            runCatching { planSyncScheduler.requestSyncOnce() }
+                .onFailure { error ->
+                    logger.warning(
+                        "Plan sync scheduling failed after focus completion: " +
+                            error.javaClass.simpleName
+                    )
+                }
+        }
+        return commit.result
+    }
+
     private suspend fun persistTransition(snapshot: FocusSessionSnapshot) {
         focusSessionDao.updateSession(snapshot.session.toEntity())
         val storedEvents = snapshot.events.filter { it.id > 0 }.map(FocusEvent::toEntity)
@@ -123,6 +226,11 @@ class RoomFocusSessionController @Inject constructor(
         }
     }
 }
+
+private data class FocusCompletionCommit(
+    val result: FocusCommandResult,
+    val syncQueued: Boolean
+)
 
 private fun FocusSessionWithEvents.toDomain(): FocusSessionSnapshot = FocusSessionSnapshot(
     session = session.toDomain(),

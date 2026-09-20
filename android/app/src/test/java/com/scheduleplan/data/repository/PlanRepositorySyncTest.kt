@@ -59,6 +59,25 @@ class PlanRepositorySyncTest {
                 "insert" -> { val item = a[0] as PendingSyncEntity; queue[nextQueue] = item.copy(id = nextQueue++); Unit }
                 "deleteById" -> { queue.remove(a[0]); Unit }
                 "deleteByEntity" -> { queue.entries.removeAll { it.value.entityType == a[0] && it.value.action == a[1] && it.value.entityId == a[2] }; Unit }
+                "replaceEntityAction" -> {
+                    val entityType = a[0] as String
+                    val action = a[1] as String
+                    val entityId = a[2] as Long
+                    val serverId = a[3] as Long?
+                    val createdAt = a[4] as Long
+                    queue.entries.removeAll {
+                        it.value.entityType == entityType && it.value.entityId == entityId
+                    }
+                    queue[nextQueue] = PendingSyncEntity(
+                        id = nextQueue++,
+                        entityType = entityType,
+                        action = action,
+                        entityId = entityId,
+                        serverId = serverId,
+                        createdAt = createdAt
+                    )
+                    Unit
+                }
                 else -> error("Unexpected queue: $name")
             }
         }

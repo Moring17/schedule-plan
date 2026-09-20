@@ -188,7 +188,7 @@ fun FocusRunScreen(
         FocusRunConfirmation.COMPLETE -> AlertDialog(
             onDismissRequest = viewModel::cancelConfirmation,
             title = { Text("完成本次专注？") },
-            text = { Text("本次专注将记为完成。当前计划不会自动标记完成。") },
+            text = { Text("本次专注和关联计划将一并标记完成。") },
             confirmButton = {
                 TextButton(onClick = viewModel::confirmComplete) { Text("确认完成") }
             },

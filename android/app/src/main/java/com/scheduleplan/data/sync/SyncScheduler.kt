@@ -19,7 +19,7 @@ import javax.inject.Singleton
 @Singleton
 class SyncScheduler @Inject constructor(
     @ApplicationContext private val context: Context
-) {
+) : PlanSyncScheduler {
 
     fun schedulePeriodicSync() {
         if (!BuildConfig.BACKEND_ENABLED) return
@@ -77,7 +77,7 @@ class SyncScheduler @Inject constructor(
     }
 
     /** 离线改动补推：有积压时挂一个带网络约束的一次性同步，网络恢复立刻跑。 */
-    fun requestSyncOnce() {
+    override fun requestSyncOnce() {
         if (!BuildConfig.BACKEND_ENABLED) return
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)

@@ -3,6 +3,8 @@ package com.scheduleplan.ui.screens.memories
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -386,7 +389,14 @@ private fun MemoryEditorSheet(
     onLayerChange: (String) -> Unit,
     onSave: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.9f)
+            .imePadding()
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
                 Text(if (creating) "写一条记忆" else "整理这条记忆", style = MaterialTheme.typography.headlineSmall, fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold)
@@ -398,30 +408,51 @@ private fun MemoryEditorSheet(
             }
             IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "关闭记忆编辑") }
         }
-        Surface(shape = RoundedCornerShape(22.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Text("标题", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                OutlinedTextField(value = memory.title.orEmpty(), onValueChange = { onTitleChange(it.take(120)) }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
-                Text("内容", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                OutlinedTextField(value = memory.content, onValueChange = { onContentChange(it.take(4000)) }, modifier = Modifier.fillMaxWidth(), minLines = 5, shape = RoundedCornerShape(14.dp))
-                Text("记忆层级", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    listOf("L1" to "片段", "L2" to "长期", "L3" to "核心").forEach { (layer, label) ->
-                        val active = memory.displayLayer() == layer
-                        Surface(
-                            modifier = Modifier.weight(1f).clickable { onLayerChange(layer) },
-                            color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
-                        ) {
-                            Text("$layer $label", Modifier.padding(vertical = 13.dp), textAlign = TextAlign.Center, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            shape = RoundedCornerShape(22.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    Text("标题", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(value = memory.title.orEmpty(), onValueChange = { onTitleChange(it.take(120)) }, modifier = Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(14.dp))
+                    Text("内容", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = memory.content,
+                        onValueChange = { onContentChange(it.take(4000)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 5,
+                        maxLines = 8,
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                    Text("记忆层级", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        listOf("L1" to "片段", "L2" to "长期", "L3" to "核心").forEach { (layer, label) ->
+                            val active = memory.displayLayer() == layer
+                            Surface(
+                                modifier = Modifier.weight(1f).clickable { onLayerChange(layer) },
+                                color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+                            ) {
+                                Text("$layer $label", Modifier.padding(vertical = 13.dp), textAlign = TextAlign.Center, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
                 Button(
                     onClick = onSave,
                     enabled = !memory.title.isNullOrBlank() && memory.content.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).height(48.dp),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Filled.Save, null)

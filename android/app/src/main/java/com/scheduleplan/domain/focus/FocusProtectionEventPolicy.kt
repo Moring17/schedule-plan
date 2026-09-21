@@ -24,14 +24,6 @@ object FocusProtectionEventPolicy {
             }
 
             is FocusProtectionSignal.HostStopped -> when {
-                signal.state.isProtected || signal.state is FocusProtectionState.DeviceLocked ->
-                    listOf(
-                        FocusCommand.BeginExclusion(
-                            type = FocusEventType.SYSTEM_INTERRUPTION,
-                            source = FocusEventSource.SYSTEM,
-                            reason = "focus_host_stopped"
-                        )
-                    )
                 signal.state is FocusProtectionState.Off ||
                     signal.state is FocusProtectionState.Error -> listOf(
                         FocusCommand.BeginExclusion(

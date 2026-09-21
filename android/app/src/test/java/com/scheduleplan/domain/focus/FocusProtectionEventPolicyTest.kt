@@ -36,33 +36,23 @@ class FocusProtectionEventPolicyTest {
     }
 
     @Test
-    fun `host stop while protected begins system interruption`() {
+    fun `host stop while protected keeps focus time running`() {
         val commands = FocusProtectionEventPolicy.commandsFor(
             activeSnapshot(),
             FocusProtectionSignal.HostStopped(FocusProtectionState.Locked)
         )
 
-        assertEquals(
-            FocusCommand.BeginExclusion(
-                FocusEventType.SYSTEM_INTERRUPTION,
-                FocusEventSource.SYSTEM,
-                "focus_host_stopped"
-            ),
-            commands.single()
-        )
+        assertTrue(commands.isEmpty())
     }
 
     @Test
-    fun `device lock is a system interruption rather than abnormal exit`() {
+    fun `device lock keeps focus time running`() {
         val commands = FocusProtectionEventPolicy.commandsFor(
             activeSnapshot(),
             FocusProtectionSignal.HostStopped(FocusProtectionState.DeviceLocked)
         )
 
-        assertEquals(
-            FocusEventType.SYSTEM_INTERRUPTION,
-            (commands.single() as FocusCommand.BeginExclusion).type
-        )
+        assertTrue(commands.isEmpty())
     }
 
     @Test

@@ -51,7 +51,7 @@ import com.scheduleplan.domain.focus.FocusProtectionState
 import com.scheduleplan.domain.focus.isProtected
 import com.scheduleplan.ui.components.GlassCard
 import com.scheduleplan.ui.focus.FocusProtectionController
-import kotlinx.coroutines.flow.first
+import com.scheduleplan.ui.focus.requestEnterAndAwaitResult
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -68,10 +68,7 @@ fun FocusConfigScreen(
 
     LaunchedEffect(uiState.preparedRequest) {
         uiState.preparedRequest ?: return@LaunchedEffect
-        protectionController.requestEnter()
-        val currentProtectionState = protectionController.state.first { state ->
-            state !is FocusProtectionState.Requesting
-        }
+        val currentProtectionState = protectionController.requestEnterAndAwaitResult()
         when {
             currentProtectionState.isProtected -> viewModel.onProtectionReady()
             currentProtectionState is FocusProtectionState.DeviceLocked ->

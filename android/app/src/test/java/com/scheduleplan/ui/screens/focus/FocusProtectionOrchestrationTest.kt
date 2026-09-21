@@ -67,7 +67,7 @@ class FocusProtectionOrchestrationTest {
     }
 
     @Test
-    fun `screen lock stop and resume dispatch system interruption interval`() =
+    fun `screen lock stop keeps focus time running`() =
         runTest(dispatcher) {
             val controller = RecordingFocusController(orchestrationSnapshot())
             val viewModel = createViewModel(controller)
@@ -78,17 +78,8 @@ class FocusProtectionOrchestrationTest {
             runCurrent()
 
             assertEquals(
-                listOf(
-                    FocusEventType.SYSTEM_INTERRUPTION,
-                    FocusEventType.SYSTEM_INTERRUPTION
-                ),
-                controller.commands.map {
-                    when (it) {
-                        is FocusCommand.BeginExclusion -> it.type
-                        is FocusCommand.EndExclusion -> it.type
-                        else -> error("Unexpected command: $it")
-                    }
-                }
+                listOf(FocusCommand.EndExclusion(FocusEventType.SYSTEM_INTERRUPTION)),
+                controller.commands
             )
             viewModel.viewModelScope.cancel()
         }

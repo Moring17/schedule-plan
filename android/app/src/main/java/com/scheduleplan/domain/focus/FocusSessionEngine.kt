@@ -1,5 +1,8 @@
 package com.scheduleplan.domain.focus
 
+import com.scheduleplan.domain.focus.analysis.FocusInterval
+import com.scheduleplan.domain.focus.analysis.FocusIntervalMath
+
 internal sealed interface FocusEngineResult {
     data class Applied(val snapshot: FocusSessionSnapshot) : FocusEngineResult
     data class NoChange(val snapshot: FocusSessionSnapshot) : FocusEngineResult
@@ -224,40 +227,22 @@ internal object FocusDurationCalculator {
     ): Long {
         val sessionEnd = snapshot.session.endedAt ?: atMillis
         val boundedEnd = sessionEnd.coerceAtLeast(snapshot.session.startedAt)
-        val totalDuration = boundedEnd - snapshot.session.startedAt
-        if (totalDuration == 0L) return 0L
+        val sessionRange = FocusInterval(snapshot.session.startedAt, boundedEnd)
+        if (sessionRange.durationMillis == 0L) return 0L
 
-        val exclusions = snapshot.events
-            .asSequence()
-            .filter { it.type.excludesFocusTime }
-            .mapNotNull { event ->
-                val start = event.startedAt.coerceAtLeast(snapshot.session.startedAt)
-                val end = (event.endedAt ?: boundedEnd).coerceAtMost(boundedEnd)
-                if (end > start) start..end else null
-            }
-            .sortedBy { it.first }
-            .toList()
-
-        var excludedDuration = 0L
-        var currentStart: Long? = null
-        var currentEnd: Long? = null
-        exclusions.forEach { range ->
-            val mergedStart = currentStart
-            val mergedEnd = currentEnd
-            if (mergedStart == null || mergedEnd == null) {
-                currentStart = range.first
-                currentEnd = range.last
-            } else if (range.first <= mergedEnd) {
-                currentEnd = maxOf(mergedEnd, range.last)
-            } else {
-                excludedDuration += mergedEnd - mergedStart
-                currentStart = range.first
-                currentEnd = range.last
-            }
-        }
-        if (currentStart != null && currentEnd != null) {
-            excludedDuration += currentEnd!! - currentStart!!
-        }
-        return (totalDuration - excludedDuration).coerceAtLeast(0L)
+        val exclusions = FocusIntervalMath.clipAndMerge(
+            intervals = snapshot.events.mapNotNull { event ->
+                val end = event.endedAt ?: boundedEnd
+                if (event.type.excludesFocusTime && end > event.startedAt) {
+                    FocusInterval(event.startedAt, end)
+                } else {
+                    null
+                }
+            },
+            range = sessionRange
+        )
+        return (
+            sessionRange.durationMillis - FocusIntervalMath.totalDuration(exclusions)
+            ).coerceAtLeast(0L)
     }
 }

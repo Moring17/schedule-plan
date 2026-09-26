@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.scheduleplan.di.DatabaseModule
 import org.junit.After
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,18 +25,133 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesVersion1To12AndPreservesPlanData() {
-        migrateAndAssert("migration-1-12.db", 1)
+    fun migratesVersion1To13AndPreservesPlanData() {
+        migrateAndAssert("migration-1-13.db", 1)
     }
 
     @Test
-    fun migratesVersion10To12AndPreservesPlanData() {
-        migrateAndAssert("migration-10-12.db", 10)
+    fun migratesVersion10To13AndPreservesPlanData() {
+        migrateAndAssert("migration-10-13.db", 10)
     }
 
     @Test
-    fun migratesVersion11To12AndPreservesPlanData() {
-        migrateAndAssert("migration-11-12.db", 11)
+    fun migratesVersion11To13AndPreservesPlanData() {
+        migrateAndAssert("migration-11-13.db", 11)
+    }
+
+    @Test
+    fun migratesRealVersion12SchemaTo13WithoutLosingExistingRows() {
+        val name = "migration-12-13.db"
+        createVersion12DatabaseFromExport(name).use { helper ->
+            val legacy = helper.writableDatabase
+            legacy.execSQL(
+                "INSERT INTO plans (id, title, description, priority, status, is_synced, " +
+                    "created_at, updated_at, source) VALUES " +
+                    "(1, 'historical plan', '', 2, '待开始', 0, 100, 100, 'user')"
+            )
+            legacy.execSQL(
+                "INSERT INTO tags (id, name, color, sort_order, is_synced) " +
+                    "VALUES (1, 'historical tag', '#6750A4', 0, 0)"
+            )
+            legacy.execSQL("INSERT INTO plan_tag_cross (plan_id, tag_id) VALUES (1, 1)")
+            legacy.execSQL(
+                "INSERT INTO gb_health_daily (epoch_day, steps, updated_at) " +
+                    "VALUES (20000, 8123, 2000)"
+            )
+            legacy.execSQL(
+                "INSERT INTO focus_sessions (id, plan_id, plan_title_snapshot, main_tag_id, " +
+                    "main_tag_name_snapshot, target_duration_sec, started_at, status, " +
+                    "active_slot, created_at, updated_at) VALUES " +
+                    "(1, 1, 'historical plan', 1, 'historical tag', 1500, 1000, " +
+                    "'FOCUSING', 1, 1000, 1000)"
+            )
+            legacy.execSQL(
+                "INSERT INTO focus_events (id, session_id, type, source, started_at, ended_at) " +
+                    "VALUES (1, 1, 'SESSION_STARTED', 'USER', 1000, 1000)"
+            )
+        }
+
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*DatabaseModule.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migrated = database.openHelper.writableDatabase
+            migrated.query("SELECT title FROM plans WHERE id = 1").use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals("historical plan", cursor.getString(0))
+            }
+            migrated.query("SELECT steps FROM gb_health_daily WHERE epoch_day = 20000").use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals(8123, cursor.getInt(0))
+            }
+            migrated.query("SELECT COUNT(*) FROM plan_tag_cross").use { cursor ->
+                cursor.moveToFirst()
+                assertEquals(1, cursor.getInt(0))
+            }
+            migrated.query("SELECT plan_id, main_tag_id FROM focus_sessions WHERE id = 1").use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals(1L, cursor.getLong(0))
+                assertEquals(1L, cursor.getLong(1))
+            }
+            migrated.query("SELECT type FROM focus_events WHERE id = 1").use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals("SESSION_STARTED", cursor.getString(0))
+            }
+            listOf("focus_sensor_samples", "focus_sensor_gaps", "focus_hrv_windows")
+                .forEach { table ->
+                    migrated.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                        cursor.moveToFirst()
+                        assertEquals(0, cursor.getInt(0))
+                    }
+                }
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun createVersion12DatabaseFromExport(name: String): SupportSQLiteOpenHelper {
+        createdDatabases += name
+        context.deleteDatabase(name)
+        val schema = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("com.scheduleplan.data.local.AppDatabase/12.json")
+            .bufferedReader().use { reader -> JSONObject(reader.readText()).getJSONObject("database") }
+        val entities = schema.getJSONArray("entities")
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(name)
+            .callback(object : SupportSQLiteOpenHelper.Callback(12) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    val placeholder = '$' + "{TABLE_NAME}"
+                    for (index in 0 until entities.length()) {
+                        val entity = entities.getJSONObject(index)
+                        val table = entity.getString("tableName")
+                        db.execSQL(entity.getString("createSql").replace(placeholder, table))
+                    }
+                    for (index in 0 until entities.length()) {
+                        val entity = entities.getJSONObject(index)
+                        val table = entity.getString("tableName")
+                        val indices = entity.getJSONArray("indices")
+                        for (indexInTable in 0 until indices.length()) {
+                            db.execSQL(
+                                indices.getJSONObject(indexInTable).getString("createSql")
+                                    .replace(placeholder, table)
+                            )
+                        }
+                    }
+                    val setupQueries = schema.getJSONArray("setupQueries")
+                    for (index in 0 until setupQueries.length()) {
+                        db.execSQL(setupQueries.getString(index))
+                    }
+                }
+
+                override fun onUpgrade(
+                    db: SupportSQLiteDatabase,
+                    oldVersion: Int,
+                    newVersion: Int
+                ) = Unit
+            })
+            .build()
+        return FrameworkSQLiteOpenHelperFactory().create(configuration)
     }
 
     private fun migrateAndAssert(name: String, legacyVersion: Int) {
@@ -70,6 +186,13 @@ class AppDatabaseMigrationTest {
                 cursor.moveToFirst()
                 assertEquals(0, cursor.getInt(0))
             }
+            listOf("focus_sensor_samples", "focus_sensor_gaps", "focus_hrv_windows")
+                .forEach { table ->
+                    sqlite.query("SELECT COUNT(*) FROM $table").use { cursor ->
+                        cursor.moveToFirst()
+                        assertEquals(0, cursor.getInt(0))
+                    }
+                }
             sqlite.execSQL(
                 "INSERT INTO focus_sessions (" +
                     "id, plan_id, plan_title_snapshot, main_tag_id, main_tag_name_snapshot, " +

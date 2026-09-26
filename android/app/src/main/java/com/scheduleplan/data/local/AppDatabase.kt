@@ -7,6 +7,7 @@ import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.dao.AiPendingWriteDao
 import com.scheduleplan.data.local.dao.GbHealthDailyDao
 import com.scheduleplan.data.local.dao.FocusSessionDao
+import com.scheduleplan.data.local.dao.FocusPhysiologyDao
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
@@ -18,6 +19,9 @@ import com.scheduleplan.data.local.entity.AiPendingWriteEntity
 import com.scheduleplan.data.local.entity.GbHealthDailyEntity
 import com.scheduleplan.data.local.entity.FocusEventEntity
 import com.scheduleplan.data.local.entity.FocusSessionEntity
+import com.scheduleplan.data.local.entity.FocusSensorSampleEntity
+import com.scheduleplan.data.local.entity.FocusSensorGapEntity
+import com.scheduleplan.data.local.entity.FocusHrvWindowEntity
 import com.scheduleplan.data.local.entity.PlanTagCrossRef
 import com.scheduleplan.data.local.entity.PendingSyncEntity
 import com.scheduleplan.data.local.entity.SyncMetadataEntity
@@ -31,13 +35,16 @@ import com.scheduleplan.data.local.entity.TagEntity
         GbHealthDailyEntity::class,
         FocusSessionEntity::class,
         FocusEventEntity::class,
+        FocusSensorSampleEntity::class,
+        FocusSensorGapEntity::class,
+        FocusHrvWindowEntity::class,
         PlanEntity::class,
         TagEntity::class,
         PlanTagCrossRef::class,
         SyncMetadataEntity::class,
         PendingSyncEntity::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -46,6 +53,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun aiPendingWriteDao(): AiPendingWriteDao
     abstract fun gbHealthDailyDao(): GbHealthDailyDao
     abstract fun focusSessionDao(): FocusSessionDao
+    abstract fun focusPhysiologyDao(): FocusPhysiologyDao
     abstract fun planDao(): PlanDao
     abstract fun tagDao(): TagDao
     abstract fun syncMetadataDao(): SyncMetadataDao

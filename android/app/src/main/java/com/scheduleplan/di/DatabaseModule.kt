@@ -9,6 +9,7 @@ import com.scheduleplan.data.local.dao.AiCacheDao
 import com.scheduleplan.data.local.dao.AiMessageDao
 import com.scheduleplan.data.local.dao.GbHealthDailyDao
 import com.scheduleplan.data.local.dao.FocusSessionDao
+import com.scheduleplan.data.local.dao.FocusPhysiologyDao
 import com.scheduleplan.data.local.dao.PlanDao
 import com.scheduleplan.data.local.dao.PendingSyncDao
 import com.scheduleplan.data.local.dao.SyncMetadataDao
@@ -50,6 +51,10 @@ object DatabaseModule {
 
     @Provides
     fun provideFocusSessionDao(database: AppDatabase): FocusSessionDao = database.focusSessionDao()
+
+    @Provides
+    fun provideFocusPhysiologyDao(database: AppDatabase): FocusPhysiologyDao =
+        database.focusPhysiologyDao()
 
     @Provides
     fun providePlanDao(database: AppDatabase): PlanDao = database.planDao()
@@ -220,6 +225,63 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_12_13 = object : Migration(12, 13) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `focus_sensor_samples` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`session_id` INTEGER NOT NULL, `connection_generation` INTEGER NOT NULL, " +
+                    "`sequence_no` INTEGER NOT NULL, `received_at` INTEGER NOT NULL, " +
+                    "`heart_rate_bpm` INTEGER NOT NULL, `rr_source` TEXT NOT NULL, " +
+                    "`rr_raw_json` TEXT NOT NULL, `energy_expended` INTEGER, " +
+                    "`sensor_contact` TEXT NOT NULL, " +
+                    "FOREIGN KEY(`session_id`) REFERENCES `focus_sessions`(`id`) " +
+                    "ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                    "`index_focus_sensor_samples_session_id_connection_generation_sequence_no` " +
+                    "ON `focus_sensor_samples` (`session_id`, `connection_generation`, `sequence_no`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_focus_sensor_samples_session_id_received_at` " +
+                    "ON `focus_sensor_samples` (`session_id`, `received_at`)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `focus_sensor_gaps` (" +
+                    "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`session_id` INTEGER NOT NULL, `started_at` INTEGER NOT NULL, " +
+                    "`ended_at` INTEGER, `reason` TEXT NOT NULL, `open_marker` INTEGER, " +
+                    "FOREIGN KEY(`session_id`) REFERENCES `focus_sessions`(`id`) " +
+                    "ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_focus_sensor_gaps_session_id_open_marker` " +
+                    "ON `focus_sensor_gaps` (`session_id`, `open_marker`)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_focus_sensor_gaps_session_id_started_at` " +
+                    "ON `focus_sensor_gaps` (`session_id`, `started_at`)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `focus_hrv_windows` (" +
+                    "`session_id` INTEGER NOT NULL, `window_started_at` INTEGER NOT NULL, " +
+                    "`window_ended_at` INTEGER NOT NULL, `mean_heart_rate_bpm` REAL, " +
+                    "`valid_rr_count` INTEGER NOT NULL, `total_rr_count` INTEGER NOT NULL, " +
+                    "`coverage` REAL NOT NULL, `rejection_ratio` REAL, " +
+                    "`quality` TEXT NOT NULL, `quality_reasons_json` TEXT NOT NULL, " +
+                    "`rmssd_millis` REAL, `ln_rmssd` REAL, `sdnn_millis` REAL, " +
+                    "`hrv_algorithm_version` TEXT NOT NULL, " +
+                    "`baseline_mean_heart_rate_bpm` REAL, `baseline_ln_rmssd` REAL, " +
+                    "`current_load_score` REAL, `trend` TEXT NOT NULL, " +
+                    "`trend_reasons_json` TEXT NOT NULL, `trend_algorithm_version` TEXT NOT NULL, " +
+                    "PRIMARY KEY(`session_id`, `window_ended_at`), " +
+                    "FOREIGN KEY(`session_id`) REFERENCES `focus_sessions`(`id`) " +
+                    "ON UPDATE NO ACTION ON DELETE CASCADE)"
+            )
+        }
+    }
+
     internal val MIGRATIONS: Array<Migration> by lazy {
         arrayOf(
             MIGRATION_1_2,
@@ -232,7 +294,8 @@ object DatabaseModule {
             MIGRATION_8_9,
             MIGRATION_9_10,
             MIGRATION_10_11,
-            MIGRATION_11_12
+            MIGRATION_11_12,
+            MIGRATION_12_13
         )
     }
 }

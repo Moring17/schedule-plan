@@ -335,6 +335,68 @@ def test_history_import_dedup_window_eviction(client: TestClient) -> None:
     assert contents.count("被挤出的直连消息") == 1, "重传后不得双写"
 
 
+def test_history_import_concurrent_requests_are_idempotent(client: TestClient) -> None:
+    """Parallel retries for one offline batch must create exactly one copy."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from uuid import uuid4
+
+    import pymysql
+
+    from app.config import get_settings
+
+    settings = get_settings()
+    if settings.MYSQL_DATABASE != "scheduleplan_test":
+        pytest.skip("并发补录测试只允许写入 scheduleplan_test")
+
+    session_id = f"test-import-race-{uuid4().hex[:12]}"
+    content = f"并发补录合成消息-{uuid4().hex}"
+    payload = {
+        "session_id": session_id,
+        "messages": [
+            {
+                "role": "user",
+                "content": content,
+                "created_at": "2099-12-31T10:00:00.123Z",
+            }
+        ],
+    }
+    conn = pymysql.connect(
+        host=settings.MYSQL_HOST,
+        port=settings.MYSQL_PORT,
+        user=settings.MYSQL_USER,
+        password=settings.MYSQL_PASSWORD,
+        database=settings.MYSQL_DATABASE,
+        connect_timeout=3,
+        autocommit=True,
+    )
+    try:
+        barrier = Barrier(8)
+
+        def import_batch(_: int):
+            barrier.wait(timeout=10)
+            return client.post("/api/v1/ai/history/import", json=payload)
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            responses = list(pool.map(import_batch, range(8)))
+
+        assert all(response.status_code == 200 for response in responses)
+        imported = [response.json()["data"]["imported"] for response in responses]
+        assert sum(imported) == 1
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM ai_messages "
+                "WHERE session_id = %s AND role = %s AND content = %s",
+                (session_id, "user", content),
+            )
+            assert cur.fetchone()[0] == 1
+    finally:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM ai_messages WHERE session_id = %s", (session_id,))
+        conn.close()
+
+
 def test_heartbeat_status_and_switch(client: TestClient) -> None:
     r = client.get("/api/v1/ai/heartbeat")
     assert r.status_code == 200

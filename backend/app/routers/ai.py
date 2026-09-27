@@ -1,12 +1,14 @@
 """AI 伴侣路由：chat（SSE）、history、memories、persona、notifications、push-token 等。"""
 
+import hashlib
 import json
 import logging
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.chat import run_chat
@@ -72,6 +74,52 @@ def _ts_key(dt: datetime | None) -> str:
     if dt.tzinfo is not None:
         dt = dt.astimezone().replace(tzinfo=None)
     return dt.isoformat(timespec="seconds")
+
+
+@asynccontextmanager
+async def _history_import_lock(db: AsyncSession, session_id: str):
+    """Serialize imports for one session across all backend worker processes.
+
+    MySQL advisory locks belong to a DB connection, not a transaction. Keep a
+    dedicated connection checked out until the caller's data transaction has
+    committed, then release the lock on that same connection.
+    """
+    bind = db.bind
+    if bind is None or bind.dialect.name not in {"mysql", "mariadb"}:
+        # Production uses MySQL. Keep non-MySQL test/development databases usable.
+        yield
+        return
+
+    lock_name = "ai-history-import:" + hashlib.sha256(
+        session_id.encode("utf-8")
+    ).hexdigest()[:40]
+    lock_connection = await bind.connect()
+    acquired = False
+    try:
+        result = await lock_connection.execute(
+            text("SELECT GET_LOCK(:lock_name, :timeout)"),
+            {"lock_name": lock_name, "timeout": 15},
+        )
+        if result.scalar_one() != 1:
+            raise HTTPException(
+                status_code=503,
+                detail="会话历史正在补录，请稍后重试",
+                headers={"Retry-After": "1"},
+            )
+        acquired = True
+        # End the SELECT transaction while retaining the connection-level lock.
+        await lock_connection.commit()
+        yield
+    finally:
+        try:
+            if acquired:
+                await lock_connection.execute(
+                    text("SELECT RELEASE_LOCK(:lock_name)"),
+                    {"lock_name": lock_name},
+                )
+                await lock_connection.commit()
+        finally:
+            await lock_connection.close()
 
 
 def _sse_format(event: dict) -> str:
@@ -147,47 +195,48 @@ async def import_history(
     MySQL NOW() 同基准；4.42 曾归一化 UTC，但补录(UTC)与在线(本地)仍差 8 小时，
     4.43 改为统一本地墙钟，App 端按本地解析显示即正确。
     """
-    rows = (
-        await db.execute(
-            select(AiMessage).where(AiMessage.session_id == payload.session_id)
-        )
-    ).scalars().all()
-    existing_keys = {
-        (m.role, m.content, _ts_key(m.created_at))
-        for m in rows
-    }
-    # 别名键：App 端补录恒带时间戳；无时间戳的提交按内容匹配（仅异常路径会走到）
-    existing_keys |= {(m.role, m.content, "") for m in rows}
-
-    imported = 0
-    for item in payload.messages:
-        created: datetime | None = None
-        if item.created_at:
-            try:
-                created = datetime.fromisoformat(item.created_at)
-            except ValueError:
-                created = None
-        key = (item.role, item.content, _ts_key(created))
-        if key in existing_keys:
-            continue
-        # 落库统一本地墙钟（tz-aware 先 astimezone 转本地）——与在线消息 NOW() 同基准，
-        # App 端按本地解析即可显示正确时间（此前补录存 UTC 墙钟，与在线差 8 小时）。
-        actual = (created.astimezone().replace(tzinfo=None) if created and created.tzinfo else created) or datetime.now()
-        existing_keys.add(key)
-        if created is None:
-            # 无时间戳的项按插入时刻落库；同时登记「无时间别名键」，重传才稳命中
-            existing_keys.add((item.role, item.content, _ts_key(actual)))
-        db.add(
-            AiMessage(
-                session_id=payload.session_id,
-                role=item.role,
-                content=item.content,
-                thinking=item.thinking,
-                created_at=actual,
+    async with _history_import_lock(db, payload.session_id):
+        rows = (
+            await db.execute(
+                select(AiMessage).where(AiMessage.session_id == payload.session_id)
             )
-        )
-        imported += 1
-    await db.commit()
+        ).scalars().all()
+        existing_keys = {
+            (m.role, m.content, _ts_key(m.created_at))
+            for m in rows
+        }
+        # 别名键：App 端补录恒带时间戳；无时间戳的提交按内容匹配（仅异常路径会走到）
+        existing_keys |= {(m.role, m.content, "") for m in rows}
+
+        imported = 0
+        for item in payload.messages:
+            created: datetime | None = None
+            if item.created_at:
+                try:
+                    created = datetime.fromisoformat(item.created_at)
+                except ValueError:
+                    created = None
+            key = (item.role, item.content, _ts_key(created))
+            if key in existing_keys:
+                continue
+            # 落库统一本地墙钟（tz-aware 先 astimezone 转本地）——与在线消息 NOW() 同基准，
+            # App 端按本地解析即可显示正确时间（此前补录存 UTC 墙钟，与在线差 8 小时）。
+            actual = (created.astimezone().replace(tzinfo=None) if created and created.tzinfo else created) or datetime.now()
+            existing_keys.add(key)
+            if created is None:
+                # 无时间戳的项按插入时刻落库；同时登记「无时间别名键」，重传才稳命中
+                existing_keys.add((item.role, item.content, _ts_key(actual)))
+            db.add(
+                AiMessage(
+                    session_id=payload.session_id,
+                    role=item.role,
+                    content=item.content,
+                    thinking=item.thinking,
+                    created_at=actual,
+                )
+            )
+            imported += 1
+        await db.commit()
     return success(data={"imported": imported, "received": len(payload.messages)}, message="历史补录完成")
 
 

@@ -61,7 +61,8 @@ fun FocusConfigScreen(
     onCreatePlan: () -> Unit,
     onSessionStarted: (Long) -> Unit,
     onResumeSession: (Long) -> Unit,
-    viewModel: FocusConfigViewModel = hiltViewModel()
+    viewModel: FocusConfigViewModel = hiltViewModel(),
+    heartRateSetup: HeartRateSetupViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -87,6 +88,7 @@ fun FocusConfigScreen(
 
     LaunchedEffect(uiState.startedSessionId) {
         uiState.startedSessionId?.let { sessionId ->
+            heartRateSetup.startIfSelected(sessionId)
             onSessionStarted(sessionId)
             viewModel.consumeStartedSession()
         }
@@ -263,8 +265,10 @@ fun FocusConfigScreen(
                 )
             }
 
+            HeartRateSetupCard(heartRateSetup, editable = uiState.activeSession == null && !uiState.isStarting)
+
             Button(
-                onClick = viewModel::startFocus,
+                onClick = { heartRateSetup.leave(); viewModel.startFocus() },
                 enabled = uiState.activeSession == null && !uiState.isStarting,
                 modifier = Modifier.fillMaxWidth()
             ) {

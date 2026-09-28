@@ -65,6 +65,7 @@ class FocusPhysiologyPersistenceTest {
             dao.getSamplesInWindow(sessionId, 1_000, 1_200).map { it.copy(id = 0) }
         )
         assertEquals(afterReconnect, dao.observeLatestSample(sessionId).first()?.copy(id = 0))
+        assertEquals(2L, dao.maxConnectionGeneration(sessionId))
 
         var rejected = false
         try {

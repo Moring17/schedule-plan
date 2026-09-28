@@ -12,6 +12,9 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface FocusPhysiologyDao {
+    @Query("SELECT COALESCE(MAX(connection_generation), 0) FROM focus_sensor_samples WHERE session_id = :sessionId")
+    suspend fun maxConnectionGeneration(sessionId: Long): Long
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertSamples(samples: List<FocusSensorSampleEntity>)
 

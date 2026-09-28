@@ -34,6 +34,8 @@ object NotificationNavigation {
         route == PARTNER_ROUTE -> Target(MAIN_ROUTE, PARTNER_ROUTE)
         route == CREATE_PLAN_ROUTE -> Target(CREATE_PLAN_ROUTE)
         route?.matches(Regex("plan_detail/[1-9]\\d*")) == true -> Target(route)
+        route?.matches(Regex("focus_run/[1-9]\\d*")) == true &&
+            route.substringAfter('/').toLongOrNull() != null -> Target(route)
         else -> null
     }
 

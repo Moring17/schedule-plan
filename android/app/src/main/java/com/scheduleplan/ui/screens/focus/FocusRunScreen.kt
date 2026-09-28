@@ -311,11 +311,13 @@ private fun FocusRunContent(
             Text("行为专注计时", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "计时根据已保存的会话与事件恢复。当前仅记录行为专注时间，暂不采集实时心率。",
+                text = "行为计时根据已保存的会话与事件恢复，不受心率设备连接状态影响。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+
+        HeartRateRunStatus(active = session.isActive)
 
         Spacer(Modifier.weight(1f))
         when (session.status) {

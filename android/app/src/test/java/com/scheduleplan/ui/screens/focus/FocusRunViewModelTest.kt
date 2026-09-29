@@ -10,6 +10,10 @@ import com.scheduleplan.domain.focus.FocusSessionController
 import com.scheduleplan.domain.focus.FocusSessionResult
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
 import com.scheduleplan.domain.focus.FocusSessionStatus
+import com.scheduleplan.domain.focus.physiology.FocusPhysiologyController
+import com.scheduleplan.domain.focus.physiology.FocusPhysiologySnapshot
+import com.scheduleplan.domain.focus.physiology.FocusPhysiologyStartResult
+import com.scheduleplan.domain.focus.physiology.FocusPhysiologyState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -87,6 +91,40 @@ class FocusRunViewModelTest {
     }
 
     @Test
+    fun `physiology snapshot is part of run ui state`() = runTest(dispatcher) {
+        val physiology = FocusPhysiologySnapshot(
+            sessionId = 1,
+            state = FocusPhysiologyState.WARMING_UP_RR,
+            latestHeartRateBpm = 76
+        )
+        val viewModel = viewModel(
+            controller = FakeFocusSessionController(snapshot()),
+            clock = MutableClock(1_000),
+            physiologyController = FakeFocusPhysiologyController(physiology)
+        )
+        runCurrent()
+
+        assertEquals(physiology, viewModel.uiState.value.physiology)
+        viewModel.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `active session ensures physiology capture only once`() = runTest(dispatcher) {
+        val physiology = FakeFocusPhysiologyController()
+        val viewModel = viewModel(
+            controller = FakeFocusSessionController(snapshot()),
+            clock = MutableClock(1_000),
+            physiologyController = physiology
+        )
+        runCurrent()
+        dispatcher.scheduler.advanceTimeBy(3_000)
+        runCurrent()
+
+        assertEquals(1, physiology.startCount)
+        viewModel.viewModelScope.cancel()
+    }
+
+    @Test
     fun `duplicate action is ignored while command is running`() = runTest(dispatcher) {
         val gate = CompletableDeferred<FocusCommandResult>()
         var commandCount = 0
@@ -156,10 +194,12 @@ class FocusRunViewModelTest {
 
     private fun viewModel(
         controller: FocusSessionController,
-        clock: FocusClock
+        clock: FocusClock,
+        physiologyController: FocusPhysiologyController = FakeFocusPhysiologyController()
     ): FocusRunViewModel = FocusRunViewModel(
         savedStateHandle = SavedStateHandle(mapOf("sessionId" to 1L)),
         focusSessionController = controller,
+        physiologyController = physiologyController,
         clock = clock
     )
 
@@ -180,6 +220,23 @@ class FocusRunViewModelTest {
             ),
             events = emptyList()
         )
+}
+
+class FakeFocusPhysiologyController(
+    initial: FocusPhysiologySnapshot = FocusPhysiologySnapshot(
+        sessionId = 1,
+        state = FocusPhysiologyState.NOT_CONFIGURED
+    )
+) : FocusPhysiologyController {
+    private val snapshot = MutableStateFlow(initial)
+    var startCount = 0
+
+    override fun observe(sessionId: Long): Flow<FocusPhysiologySnapshot> = snapshot
+
+    override suspend fun ensureRunning(sessionId: Long): FocusPhysiologyStartResult =
+        FocusPhysiologyStartResult.AlreadyRunning.also { startCount += 1 }
+
+    override suspend fun stop(sessionId: Long) = Unit
 }
 
 private class MutableClock(var now: Long) : FocusClock {

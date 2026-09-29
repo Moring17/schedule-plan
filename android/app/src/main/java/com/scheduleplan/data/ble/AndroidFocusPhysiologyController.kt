@@ -4,11 +4,15 @@ import android.content.Context
 import android.os.SystemClock
 import com.scheduleplan.data.local.dao.FocusPhysiologyDao
 import com.scheduleplan.data.local.dao.FocusSessionDao
+import com.scheduleplan.data.local.FocusPhysiologyMapper.toHrvWindowResult
+import com.scheduleplan.data.local.FocusPhysiologyMapper.toTrendEvaluation
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyController
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyFailure
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologySnapshot
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyStartResult
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyState
+import com.scheduleplan.domain.focus.physiology.FocusPhysiologyWindowProcessor
+import com.scheduleplan.domain.focus.physiology.HrvWindowQuality
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -31,6 +35,7 @@ class AndroidFocusPhysiologyController @Inject constructor(
     private val availability: HeartRateAvailability,
     private val sessions: FocusSessionDao,
     private val samples: FocusPhysiologyDao,
+    private val windowProcessor: FocusPhysiologyWindowProcessor,
     private val launcher: CaptureServiceLauncher
 ) : FocusPhysiologyController {
     private val mutex = Mutex()
@@ -38,9 +43,34 @@ class AndroidFocusPhysiologyController @Inject constructor(
     private var capture: HeartRateCapture? = null
     private val snapshot = MutableStateFlow<FocusPhysiologySnapshot?>(null)
 
-    override fun observe(sessionId: Long) = combine(snapshot, preferences.captureSession) { state, intent ->
-        state?.takeIf { it.sessionId == sessionId } ?: FocusPhysiologySnapshot(sessionId,
-            if (intent == sessionId) FocusPhysiologyState.UNAVAILABLE else FocusPhysiologyState.NOT_CONFIGURED)
+    override fun observe(sessionId: Long) = combine(
+        snapshot,
+        preferences.captureSession,
+        samples.observeLatestSample(sessionId),
+        samples.observeLatestWindow(sessionId)
+    ) { state, intent, latestSample, latestWindow ->
+        val current = state?.takeIf { it.sessionId == sessionId }
+            ?: FocusPhysiologySnapshot(
+                sessionId,
+                if (intent == sessionId) {
+                    FocusPhysiologyState.UNAVAILABLE
+                } else {
+                    FocusPhysiologyState.NOT_CONFIGURED
+                }
+            )
+        current.copy(
+            state = if (
+                current.state == FocusPhysiologyState.WARMING_UP_RR &&
+                latestWindow?.quality == HrvWindowQuality.SUFFICIENT.name
+            ) {
+                FocusPhysiologyState.STREAMING_RR
+            } else {
+                current.state
+            },
+            latestHeartRateBpm = current.latestHeartRateBpm ?: latestSample?.heartRateBpm,
+            latestWindow = latestWindow?.toHrvWindowResult(),
+            latestTrendEvaluation = latestWindow?.toTrendEvaluation()
+        )
     }.catch { emit(FocusPhysiologySnapshot(sessionId, FocusPhysiologyState.UNAVAILABLE)) }
 
     override suspend fun ensureRunning(sessionId: Long): FocusPhysiologyStartResult = mutex.withLock {
@@ -102,7 +132,9 @@ class AndroidFocusPhysiologyController @Inject constructor(
                 { sessions.getSession(sessionId) != null },
                 { preferences.nextGeneration(samples.maxConnectionGeneration(sessionId)) },
                 System::currentTimeMillis, SystemClock::elapsedRealtime, { availability.current() },
-                { snapshot.value = it }).also { capture = it }
+                { snapshot.value = it },
+                { throughMillis -> windowProcessor.processDueWindows(sessionId, throughMillis) }
+            ).also { capture = it }
         } ?: return@coroutineScope
         val watcher = launch {
             sessions.observeSession(sessionId).collect {

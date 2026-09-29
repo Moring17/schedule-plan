@@ -11,6 +11,8 @@ import com.scheduleplan.domain.focus.FocusProtectionSignal
 import com.scheduleplan.domain.focus.FocusProtectionState
 import com.scheduleplan.domain.focus.FocusSessionController
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
+import com.scheduleplan.domain.focus.physiology.FocusPhysiologyController
+import com.scheduleplan.domain.focus.physiology.FocusPhysiologySnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -38,6 +40,7 @@ data class FocusRunUiState(
     val targetProgress: Float = 0f,
     val hasReachedTarget: Boolean = false,
     val overtimeMillis: Long = 0L,
+    val physiology: FocusPhysiologySnapshot? = null,
     val protectionState: FocusProtectionState = FocusProtectionState.Off,
     val isCommandRunning: Boolean = false,
     val confirmation: FocusRunConfirmation? = null,
@@ -49,11 +52,13 @@ data class FocusRunUiState(
 class FocusRunViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val focusSessionController: FocusSessionController,
+    private val physiologyController: FocusPhysiologyController,
     private val clock: FocusClock
 ) : ViewModel() {
     private val sessionId = savedStateHandle.get<Long>(ROUTE_SESSION_ID) ?: 0L
     private val _uiState = MutableStateFlow(FocusRunUiState())
     private val protectionSignalMutex = Mutex()
+    private var physiologyStartRequested = false
     val uiState: StateFlow<FocusRunUiState> = _uiState.asStateFlow()
 
     init {
@@ -102,6 +107,26 @@ class FocusRunViewModel @Inject constructor(
         _uiState.update { it.copy(message = null) }
     }
 
+    fun retryPhysiology() = viewModelScope.launch {
+        try {
+            physiologyController.ensureRunning(sessionId)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            _uiState.update { it.copy(message = "心率采集恢复失败，行为计时继续") }
+        }
+    }
+
+    fun stopPhysiology() = viewModelScope.launch {
+        try {
+            physiologyController.stop(sessionId)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            _uiState.update { it.copy(message = "无法保存停止状态，请重试；行为计时不受影响") }
+        }
+    }
+
     fun notifyProtectionFailure(message: String) {
         showProtectionError(message)
     }
@@ -123,14 +148,28 @@ class FocusRunViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 focusSessionController.observeSession(sessionId),
-                ticker()
-            ) { snapshot, nowMillis -> snapshot to nowMillis }
-                .collect { (snapshot, nowMillis) ->
+                ticker(),
+                physiologyController.observe(sessionId)
+            ) { snapshot, nowMillis, physiology -> Triple(snapshot, nowMillis, physiology) }
+                .collect { (snapshot, nowMillis, physiology) ->
+                    if (snapshot?.session?.isActive == true && !physiologyStartRequested) {
+                        physiologyStartRequested = true
+                        try {
+                            physiologyController.ensureRunning(sessionId)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
+                            _uiState.update {
+                                it.copy(message = "心率采集启动失败，行为计时继续")
+                            }
+                        }
+                    }
                     if (snapshot == null) {
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
                                 snapshot = null,
+                                physiology = physiology,
                                 error = "找不到该专注会话"
                             )
                         }
@@ -145,6 +184,7 @@ class FocusRunViewModel @Inject constructor(
                                 targetProgress = progress.targetProgress,
                                 hasReachedTarget = progress.hasReachedTarget,
                                 overtimeMillis = progress.overtimeMillis,
+                                physiology = physiology,
                                 error = null
                             )
                         }

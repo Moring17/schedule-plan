@@ -32,7 +32,8 @@ internal class HeartRateCapture(
     private val epochMillis: () -> Long,
     private val elapsedMillis: () -> Long,
     private val availability: () -> HeartRateAvailabilityState,
-    private val publish: (FocusPhysiologySnapshot) -> Unit
+    private val publish: (FocusPhysiologySnapshot) -> Unit,
+    private val onSamplesPersisted: suspend (throughMillis: Long) -> Unit = {}
 ) {
     @Volatile private var stopping = false
 
@@ -58,6 +59,7 @@ internal class HeartRateCapture(
                 batch.clear()
                 dao.insertSamples(accepted)
                 lastPersistedAt = accepted.last().receivedAt
+                onSamplesPersisted(requireNotNull(lastPersistedAt))
                 dao.getOpenGap(sessionId)?.takeIf { it.endedAt == null }?.let { open ->
                     val firstAfterGap = accepted.firstOrNull { it.receivedAt >= open.startedAt }
                     if (firstAfterGap != null) dao.closeOpenGap(sessionId, firstAfterGap.receivedAt)

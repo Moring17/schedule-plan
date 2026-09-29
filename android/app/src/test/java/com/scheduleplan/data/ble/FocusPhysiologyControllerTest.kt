@@ -5,11 +5,14 @@ import com.scheduleplan.data.local.dao.FocusPhysiologyDao
 import com.scheduleplan.data.local.dao.FocusSessionDao
 import com.scheduleplan.data.local.entity.FocusSessionEntity
 import com.scheduleplan.data.local.entity.FocusSessionWithEvents
+import com.scheduleplan.data.local.entity.FocusSensorSampleEntity
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyFailure
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyStartResult
+import com.scheduleplan.domain.focus.physiology.FocusPhysiologyWindowProcessor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,6 +22,7 @@ class FocusPhysiologyControllerTest {
     private suspend fun controller(
         readiness: HeartRateAvailabilityState = HeartRateAvailabilityState.READY,
         optedIn: Boolean = true,
+        physiology: FocusPhysiologyDao = mock(FocusPhysiologyDao::class.java),
         launcher: CaptureServiceLauncher = object : CaptureServiceLauncher { override fun start(sessionId: Long) {} }
     ): AndroidFocusPhysiologyController {
         val preferences = mock(HeartRateDevicePreferences::class.java)
@@ -33,7 +37,7 @@ class FocusPhysiologyControllerTest {
             startedAt = 1_000, endedAt = null, status = "FOCUSING", result = null, activeSlot = 1,
             createdAt = 1_000, updatedAt = 1_000), emptyList()))
         return AndroidFocusPhysiologyController(mock(Context::class.java), preferences, availability,
-            sessions, mock(FocusPhysiologyDao::class.java), launcher)
+            sessions, physiology, mock(FocusPhysiologyWindowProcessor::class.java), launcher)
     }
 
     @Test fun concurrentStartsHaveOneOwnerAndOldStopDoesNotReleaseIt() = runTest {
@@ -66,5 +70,29 @@ class FocusPhysiologyControllerTest {
             controller.ensureRunning(7))
         reject = false
         assertEquals(FocusPhysiologyStartResult.Started, controller.ensureRunning(7))
+    }
+
+    @Test fun observationIncludesLatestPersistedHeartRate() = runTest {
+        val physiology = mock(FocusPhysiologyDao::class.java)
+        `when`(physiology.observeLatestSample(7)).thenReturn(
+            flowOf(
+                FocusSensorSampleEntity(
+                    sessionId = 7,
+                    connectionGeneration = 1,
+                    sequenceNo = 3,
+                    receivedAt = 61_000,
+                    heartRateBpm = 76,
+                    rrSource = "DEVICE",
+                    rrRawJson = "[819]",
+                    energyExpended = null,
+                    sensorContact = "DETECTED"
+                )
+            )
+        )
+        `when`(physiology.observeLatestWindow(7)).thenReturn(flowOf(null))
+
+        val observed = controller(physiology = physiology).observe(7).first()
+
+        assertEquals(76, observed.latestHeartRateBpm)
     }
 }

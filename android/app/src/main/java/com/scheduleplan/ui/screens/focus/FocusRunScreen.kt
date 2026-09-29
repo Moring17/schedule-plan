@@ -176,6 +176,8 @@ fun FocusRunScreen(
                 uiState = uiState,
                 onPause = viewModel::pause,
                 onResume = viewModel::resume,
+                onRetryPhysiology = viewModel::retryPhysiology,
+                onStopPhysiology = viewModel::stopPhysiology,
                 onRequestComplete = viewModel::requestComplete,
                 onRequestEnd = viewModel::requestEnd,
                 onExit = releaseAndExit,
@@ -244,6 +246,8 @@ private fun FocusRunContent(
     uiState: FocusRunUiState,
     onPause: () -> Unit,
     onResume: () -> Unit,
+    onRetryPhysiology: () -> Unit,
+    onStopPhysiology: () -> Unit,
     onRequestComplete: () -> Unit,
     onRequestEnd: () -> Unit,
     onExit: () -> Unit,
@@ -317,7 +321,12 @@ private fun FocusRunContent(
             )
         }
 
-        HeartRateRunStatus(active = session.isActive)
+        HeartRateRunStatus(
+            snapshot = uiState.physiology,
+            active = session.isActive,
+            onRetry = onRetryPhysiology,
+            onStop = onStopPhysiology
+        )
 
         Spacer(Modifier.weight(1f))
         when (session.status) {

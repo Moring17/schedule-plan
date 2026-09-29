@@ -87,6 +87,7 @@ class FocusProtectionOrchestrationTest {
     private fun createViewModel(controller: FocusSessionController) = FocusRunViewModel(
         savedStateHandle = SavedStateHandle(mapOf("sessionId" to 1L)),
         focusSessionController = controller,
+        physiologyController = FakeFocusPhysiologyController(),
         clock = FocusClock { 1_000L }
     )
 }

@@ -87,8 +87,10 @@ class HeartRateCaptureTest {
             override fun connect(address: String) = flow { for (packet in packets) emit(packet) }
             override fun disconnect() { packets.close() }
         }
+        var processedThrough: Long? = null
         val capture = HeartRateCapture(dao, transport, { true }, { 1L }, { 1_000L },
-            { testScheduler.currentTime }, { HeartRateAvailabilityState.READY }, {})
+            { testScheduler.currentTime }, { HeartRateAvailabilityState.READY }, {},
+            { processedThrough = it })
         val job = launch { capture.run(7, "device", recovery = false) }
         runCurrent()
         packets.send(HeartRateTransportEvent.Measurement(byteArrayOf(0, 72), 1_002))
@@ -96,6 +98,7 @@ class HeartRateCaptureTest {
         advanceTimeBy(1_001)
         runCurrent()
         assertEquals(1, saved.size)
+        assertEquals(1_002L, processedThrough)
         capture.requestStop()
         runCurrent()
         job.join()

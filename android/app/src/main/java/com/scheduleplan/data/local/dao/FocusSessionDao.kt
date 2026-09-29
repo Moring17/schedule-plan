@@ -39,4 +39,16 @@ interface FocusSessionDao {
     @Transaction
     @Query("SELECT * FROM focus_sessions WHERE id = :sessionId LIMIT 1")
     suspend fun getSession(sessionId: Long): FocusSessionWithEvents?
+
+    @Query(
+        "SELECT * FROM focus_events WHERE session_id = :sessionId " +
+            "AND started_at < :endExclusive " +
+            "AND (ended_at IS NULL OR ended_at > :startExclusive) " +
+            "ORDER BY started_at, id"
+    )
+    suspend fun getEventsOverlapping(
+        sessionId: Long,
+        startExclusive: Long,
+        endExclusive: Long
+    ): List<FocusEventEntity>
 }

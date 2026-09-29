@@ -15,28 +15,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.scheduleplan.data.ble.HeartRateDevicePreferences
 import com.scheduleplan.data.ble.physiologyLabel
-import com.scheduleplan.domain.focus.physiology.FocusPhysiologyController
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologySnapshot
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyState
 import com.scheduleplan.ui.components.GlassCard
-import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.catch
-import javax.inject.Inject
+import com.scheduleplan.domain.focus.physiology.HrvWindowQuality
+import java.util.Locale
 
 @Composable
 fun HeartRateSetupCard(viewModel: HeartRateSetupViewModel, editable: Boolean) {
@@ -77,38 +64,35 @@ fun HeartRateSetupCard(viewModel: HeartRateSetupViewModel, editable: Boolean) {
     }
 }
 
-@HiltViewModel
-class HeartRateRunViewModel @Inject constructor(
-    saved: SavedStateHandle,
-    preferences: HeartRateDevicePreferences,
-    private val controller: FocusPhysiologyController
-) : ViewModel() {
-    private val sessionId = saved.get<Long>("sessionId") ?: 0L
-    val state = controller.observe(sessionId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
-        FocusPhysiologySnapshot(sessionId, FocusPhysiologyState.NOT_CONFIGURED))
-    val optedIn = preferences.captureSession.map { it == sessionId }
-        .catch { emit(false) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
-    val message = MutableStateFlow<String?>(null)
-    fun retry() = viewModelScope.launch { controller.ensureRunning(sessionId) }
-    fun stop() = viewModelScope.launch {
-        try { controller.stop(sessionId) }
-        catch (error: CancellationException) { throw error }
-        catch (_: Exception) { message.value = "无法保存停止状态，请重试；行为计时不受影响" }
-    }
-}
-
 @Composable
-fun HeartRateRunStatus(active: Boolean, viewModel: HeartRateRunViewModel = hiltViewModel()) {
-    val state by viewModel.state.collectAsState()
-    val optedIn by viewModel.optedIn.collectAsState()
-    val message by viewModel.message.collectAsState()
-    Column {
-        Text(physiologyLabel(state), style = MaterialTheme.typography.bodySmall)
-        message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-        if (active && optedIn) Row {
-            TextButton(onClick = { viewModel.retry() }) { Text("恢复采集") }
-            TextButton(onClick = { viewModel.stop() }) { Text("停止采集") }
+fun HeartRateRunStatus(
+    snapshot: FocusPhysiologySnapshot?,
+    active: Boolean,
+    onRetry: () -> Unit,
+    onStop: () -> Unit
+) {
+    val current = snapshot ?: return
+    GlassCard(modifier = Modifier.fillMaxWidth()) {
+        Text("生理状态", style = MaterialTheme.typography.titleMedium)
+        Text(physiologyLabel(current), style = MaterialTheme.typography.bodySmall)
+        when {
+            current.state == FocusPhysiologyState.WARMING_UP_RR -> Text(
+                "RR 数据预热中，首个 HRV 窗口约需 60 秒",
+                style = MaterialTheme.typography.bodySmall
+            )
+            current.latestWindow?.quality == HrvWindowQuality.SUFFICIENT &&
+                current.latestWindow.rmssdMillis != null -> Text(
+                "HRV · RMSSD ${String.format(Locale.US, "%.0f", current.latestWindow.rmssdMillis)} ms · 数据质量良好",
+                style = MaterialTheme.typography.bodySmall
+            )
+            current.latestWindow != null -> Text(
+                "HRV 暂不可用 · 当前窗口数据质量不足",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
+        if (active && current.state != FocusPhysiologyState.NOT_CONFIGURED) Row {
+            TextButton(onClick = onRetry) { Text("恢复采集") }
+            TextButton(onClick = onStop) { Text("停止采集") }
         }
     }
 }

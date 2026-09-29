@@ -16,6 +16,23 @@ fun validateApiBaseUrl(value: String): String {
     }
     return value
 }
+
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+val apiBaseUrl = validateApiBaseUrl(
+    providers.gradleProperty("apiBaseUrl").orNull
+        ?: localProperties.getProperty("apiBaseUrl")
+        ?: "http://10.0.2.2:8000/api/v1/"
+)
+val reviewBackendEnabled = providers.gradleProperty("reviewBackendEnabled")
+    .orNull
+    ?.toBooleanStrictOrNull()
+    ?: false
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -35,17 +52,6 @@ android {
         versionName = "1.0.0"
 
         // 后端地址：显式 -PapiBaseUrl 优先，其次 local.properties（不入库），最后回退模拟器宿主机
-        val localProperties = Properties().apply {
-            val file = rootProject.file("local.properties")
-            if (file.exists()) {
-                file.inputStream().use { load(it) }
-            }
-        }
-        val apiBaseUrl = validateApiBaseUrl(
-            providers.gradleProperty("apiBaseUrl").orNull
-                ?: localProperties.getProperty("apiBaseUrl")
-                ?: "http://10.0.2.2:8000/api/v1/"
-        )
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
         buildConfigField("boolean", "BACKEND_ENABLED", "true")
         buildConfigField("boolean", "REVIEW_BUILD", "false")
@@ -63,8 +69,12 @@ android {
             versionNameSuffix = "-review"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += listOf("debug")
-            buildConfigField("String", "API_BASE_URL", "\"https://backend.invalid/api/v1/\"")
-            buildConfigField("boolean", "BACKEND_ENABLED", "false")
+            buildConfigField(
+                "String",
+                "API_BASE_URL",
+                if (reviewBackendEnabled) "\"$apiBaseUrl\"" else "\"https://backend.invalid/api/v1/\""
+            )
+            buildConfigField("boolean", "BACKEND_ENABLED", reviewBackendEnabled.toString())
             buildConfigField("boolean", "REVIEW_BUILD", "true")
             buildConfigField("String", "DEFAULT_USER_REFERENCE", "\"用户\"")
             buildConfigField("String", "DEFAULT_AI_NAME", "\"AI 助手\"")
@@ -74,6 +84,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+
+    testBuildType = "review"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

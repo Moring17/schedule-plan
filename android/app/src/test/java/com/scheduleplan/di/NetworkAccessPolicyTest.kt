@@ -1,9 +1,13 @@
 package com.scheduleplan.di
 
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Request
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class NetworkAccessPolicyTest {
     private val backend = "https://backend.invalid/api/v1/".toHttpUrl()
@@ -40,6 +44,50 @@ class NetworkAccessPolicyTest {
                 backend,
                 backendEnabled = true
             )
+        )
+    }
+
+    @Test
+    fun `backend request receives stored shared key`() {
+        val request = Request.Builder()
+            .url("https://backend.invalid/api/v1/plans")
+            .build()
+
+        val authenticated = BackendRequestPolicy.prepare(
+            request = request,
+            backendBaseUrl = backend,
+            backendEnabled = true,
+            apiKey = "stored-secret"
+        )
+
+        assertEquals("stored-secret", authenticated.header("X-API-Key"))
+    }
+
+    @Test
+    fun `shared key is never attached to a different origin`() {
+        val request = Request.Builder()
+            .url("https://api.deepseek.com/chat/completions")
+            .build()
+
+        val prepared = BackendRequestPolicy.prepare(
+            request = request,
+            backendBaseUrl = backend,
+            backendEnabled = true,
+            apiKey = "stored-secret"
+        )
+
+        assertNull(prepared.header("X-API-Key"))
+    }
+
+    @Test(expected = IOException::class)
+    fun `backend request fails locally when shared key is missing`() {
+        BackendRequestPolicy.prepare(
+            request = Request.Builder()
+                .url("https://backend.invalid/api/v1/plans")
+                .build(),
+            backendBaseUrl = backend,
+            backendEnabled = true,
+            apiKey = null
         )
     }
 }

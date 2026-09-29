@@ -1,6 +1,7 @@
 package com.scheduleplan.di
 
 import com.scheduleplan.BuildConfig
+import com.scheduleplan.data.prefs.SecureBackendKeyStore
 import com.scheduleplan.data.remote.AiApiService
 import com.scheduleplan.data.remote.ApiService
 import dagger.Module
@@ -11,7 +12,6 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.logging.HttpLoggingInterceptor
-import java.io.IOException
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
@@ -35,13 +35,16 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideOkHttpClient(): OkHttpClient =
+    fun provideOkHttpClient(keyStore: SecureBackendKeyStore): OkHttpClient =
         OkHttpClient.Builder()
             .addInterceptor { chain ->
-                if (!NetworkAccessPolicy.allows(chain.request().url, BACKEND_BASE_URL, BuildConfig.BACKEND_ENABLED)) {
-                    throw IOException("体验版未配置后端")
-                }
-                chain.proceed(chain.request())
+                val request = BackendRequestPolicy.prepare(
+                    request = chain.request(),
+                    backendBaseUrl = BACKEND_BASE_URL,
+                    backendEnabled = BuildConfig.BACKEND_ENABLED,
+                    apiKey = keyStore.read()
+                )
+                chain.proceed(request)
             }
             .addInterceptor(
                 HttpLoggingInterceptor().apply {

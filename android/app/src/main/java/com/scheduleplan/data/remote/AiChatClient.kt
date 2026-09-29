@@ -17,6 +17,7 @@ import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,6 +37,10 @@ class AiChatClient @Inject constructor(
 ) {
 
     private val gson = Gson()
+    // 普通 API 继续使用共享的 30s 读超时；仅 AI 流放宽，兼容 GLM 的长首字/长思考间隔。
+    private val streamingClient = okHttpClient.newBuilder()
+        .readTimeout(180, TimeUnit.SECONDS)
+        .build()
 
     fun streamChat(sessionId: String, message: String, healthSummary: String? = null): Flow<AiEvent> = callbackFlow {
         val body = gson
@@ -59,7 +64,12 @@ class AiChatClient @Inject constructor(
                 type: String?,
                 data: String
             ) {
-                parseEvent(type, data)?.let { trySendBlocking(it) }
+                parseEvent(type, data)?.let { event ->
+                    trySendBlocking(event)
+                    if (event is AiEvent.Done) {
+                        close()
+                    }
+                }
             }
 
             override fun onClosed(eventSource: EventSource) {
@@ -78,7 +88,7 @@ class AiChatClient @Inject constructor(
             }
         }
 
-        val source = EventSources.createFactory(okHttpClient)
+        val source = EventSources.createFactory(streamingClient)
             .newEventSource(request, listener)
         awaitClose { source.cancel() }
         // 无限缓冲：SSE 事件绝不允许因收集端繁忙被 trySend 静默丢弃

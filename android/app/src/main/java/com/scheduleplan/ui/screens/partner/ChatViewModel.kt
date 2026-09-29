@@ -52,16 +52,25 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             repository.observeMessages().collect { rows ->
                 _uiState.update { st ->
-                    st.copy(
-                        messages = rows.map {
-                            ChatMessageUi(
-                                id = it.id,
-                                role = it.role,
-                                content = it.content,
-                                thinking = it.thinking,
-                                createdAt = it.createdAt
-                            )
+                    val messages = rows.map {
+                        ChatMessageUi(
+                            id = it.id,
+                            role = it.role,
+                            content = it.content,
+                            thinking = it.thinking,
+                            createdAt = it.createdAt
+                        )
+                    }
+                    val streamingPersisted = st.streaming?.let { active ->
+                        rows.any {
+                            it.role == "assistant" &&
+                                it.content == active.content &&
+                                it.thinking == active.thinking
                         }
+                    } == true
+                    st.copy(
+                        messages = messages,
+                        streaming = if (streamingPersisted) null else st.streaming
                     )
                 }
             }
@@ -233,13 +242,13 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun finishStreaming(content: StringBuilder, thinking: StringBuilder, uploaded: Boolean) {
-        // 错误分支已经设置了提示与状态：保留真实错误，只清理流式气泡
-        if (_uiState.value.connection == ChatConnection.ERROR) {
-            _uiState.update { it.copy(streaming = null, toolStatus = null) }
-            return
-        }
+        val failed = _uiState.value.connection == ChatConnection.ERROR
         val finalContent = content.toString()
         if (finalContent.isBlank()) {
+            if (failed) {
+                _uiState.update { it.copy(streaming = null, toolStatus = null) }
+                return
+            }
             // 流结束但一个字都没收到：按失败处理，绝不无声吞掉
             _uiState.update {
                 it.copy(
@@ -255,14 +264,19 @@ class ChatViewModel @Inject constructor(
             role = "assistant",
             content = finalContent,
             thinking = thinking.toString().ifBlank { null },
-            uploaded = uploaded
+            uploaded = uploaded && !failed
         )
         _uiState.update {
-            it.copy(
-                streaming = null,
-                toolStatus = null,
-                connection = ChatConnection.IDLE
-            )
+            if (failed) {
+                // 保留临时气泡，直到 Room 观察流发出刚落库的回复，避免界面闪烁或消失。
+                it.copy(toolStatus = null)
+            } else {
+                it.copy(
+                    streaming = null,
+                    toolStatus = null,
+                    connection = ChatConnection.IDLE
+                )
+            }
         }
     }
 

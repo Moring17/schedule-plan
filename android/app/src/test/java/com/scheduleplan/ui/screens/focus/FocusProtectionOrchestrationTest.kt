@@ -88,6 +88,8 @@ class FocusProtectionOrchestrationTest {
         savedStateHandle = SavedStateHandle(mapOf("sessionId" to 1L)),
         focusSessionController = controller,
         physiologyController = FakeFocusPhysiologyController(),
+        restSuggestionController = FakeRestSuggestionController(),
+        analysisProvider = FakeSessionAnalysisProvider(),
         clock = FocusClock { 1_000L }
     )
 }

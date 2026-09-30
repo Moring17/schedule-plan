@@ -44,7 +44,7 @@ import com.scheduleplan.data.local.entity.TagEntity
         SyncMetadataEntity::class,
         PendingSyncEntity::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {

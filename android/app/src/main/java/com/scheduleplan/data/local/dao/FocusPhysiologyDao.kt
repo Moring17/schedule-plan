@@ -77,4 +77,35 @@ interface FocusPhysiologyDao {
         startExclusive: Long,
         endInclusive: Long
     ): List<FocusHrvWindowEntity>
+
+    @Query(
+        "SELECT * FROM focus_hrv_windows WHERE session_id = :sessionId " +
+            "AND suggestion_status IS NOT NULL ORDER BY window_ended_at"
+    )
+    fun observeSuggestionHistory(sessionId: Long): Flow<List<FocusHrvWindowEntity>>
+
+    @Query(
+        "SELECT * FROM focus_hrv_windows WHERE session_id = :sessionId " +
+            "AND suggestion_status IS NOT NULL ORDER BY window_ended_at"
+    )
+    suspend fun getSuggestionHistory(sessionId: Long): List<FocusHrvWindowEntity>
+
+    @Query(
+        "SELECT * FROM focus_hrv_windows WHERE session_id = :sessionId " +
+            "AND suggestion_status = 'PENDING' ORDER BY window_ended_at DESC LIMIT 1"
+    )
+    suspend fun getLatestPendingSuggestion(sessionId: Long): FocusHrvWindowEntity?
+
+    @Query(
+        "UPDATE focus_hrv_windows SET suggestion_status = :status, " +
+            "suggestion_responded_at = :respondedAt " +
+            "WHERE session_id = :sessionId AND window_ended_at = :windowEndedAt " +
+            "AND suggestion_status = 'PENDING'"
+    )
+    suspend fun updatePendingSuggestionStatus(
+        sessionId: Long,
+        windowEndedAt: Long,
+        status: String,
+        respondedAt: Long
+    ): Int
 }

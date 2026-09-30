@@ -72,9 +72,21 @@ fun HeartRateRunStatus(
     onStop: () -> Unit
 ) {
     val current = snapshot ?: return
+    val load = physiologyLoadPresentation(current)
     GlassCard(modifier = Modifier.fillMaxWidth()) {
         Text("生理状态", style = MaterialTheme.typography.titleMedium)
         Text(physiologyLabel(current), style = MaterialTheme.typography.bodySmall)
+        Text(
+            text = load.score?.let { "当前生理负荷：$it / 100" }
+                ?: "当前生理负荷：暂不可用",
+            style = MaterialTheme.typography.titleSmall
+        )
+        Text(load.status, style = MaterialTheme.typography.bodySmall)
+        Text(
+            load.detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         when {
             current.state == FocusPhysiologyState.WARMING_UP_RR -> Text(
                 "RR 数据预热中，首个 HRV 窗口约需 60 秒",

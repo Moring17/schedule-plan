@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
@@ -44,10 +46,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.scheduleplan.domain.focus.FocusProtectionState
 import com.scheduleplan.domain.focus.FocusSessionStatus
+import com.scheduleplan.domain.focus.analysis.FocusBehaviorScoreResult
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionStatus
+import com.scheduleplan.domain.focus.analysis.FocusSessionAnalysisResult
+import com.scheduleplan.domain.focus.physiology.HrvWindowQuality
+import com.scheduleplan.domain.focus.physiology.PhysiologicalLoadTrend
 import com.scheduleplan.domain.focus.isProtected
 import com.scheduleplan.ui.components.GlassCard
 import com.scheduleplan.ui.focus.FocusProtectionController
 import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -61,6 +69,7 @@ fun FocusRunScreen(
     val observedProtectionState by protectionController.state.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val session = uiState.snapshot?.session
+    val pendingSuggestion = uiState.restSuggestion.pending
     val lifecycleOwner = LocalLifecycleOwner.current
     val releaseAndExit = {
         protectionController.release()
@@ -178,6 +187,7 @@ fun FocusRunScreen(
                 onResume = viewModel::resume,
                 onRetryPhysiology = viewModel::retryPhysiology,
                 onStopPhysiology = viewModel::stopPhysiology,
+                onFinishSuggestedBreak = viewModel::finishSuggestedBreak,
                 onRequestComplete = viewModel::requestComplete,
                 onRequestEnd = viewModel::requestEnd,
                 onExit = releaseAndExit,
@@ -210,6 +220,38 @@ fun FocusRunScreen(
             }
         )
         null -> Unit
+    }
+
+    if (
+        session?.isActive == true &&
+        observedProtectionState.isProtected &&
+        uiState.confirmation == null &&
+        uiState.restSuggestion.activeBreak == null &&
+        pendingSuggestion != null
+    ) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("建议休息 ${pendingSuggestion.durationMinutes} 分钟") },
+            text = {
+                Text("本次会话的生理负荷呈持续升高趋势。可以短暂休息，也可以忽略；这不是医学判断。")
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !uiState.isSuggestionActionRunning,
+                    onClick = {
+                        viewModel.acceptRestSuggestion(pendingSuggestion.windowEndedAtMillis)
+                    }
+                ) { Text("休息 ${pendingSuggestion.durationMinutes} 分钟") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !uiState.isSuggestionActionRunning,
+                    onClick = {
+                        viewModel.ignoreRestSuggestion(pendingSuggestion.windowEndedAtMillis)
+                    }
+                ) { Text("忽略") }
+            }
+        )
     }
 
     if (session?.isActive == true && !observedProtectionState.isProtected) {
@@ -248,14 +290,20 @@ private fun FocusRunContent(
     onResume: () -> Unit,
     onRetryPhysiology: () -> Unit,
     onStopPhysiology: () -> Unit,
+    onFinishSuggestedBreak: () -> Unit,
     onRequestComplete: () -> Unit,
     onRequestEnd: () -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val session = requireNotNull(uiState.snapshot?.session)
+    val contentModifier = if (session.isActive) {
+        modifier.fillMaxSize()
+    } else {
+        modifier.fillMaxSize().verticalScroll(rememberScrollState())
+    }
     Column(
-        modifier = modifier.fillMaxSize().padding(20.dp),
+        modifier = contentModifier.padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
@@ -311,25 +359,55 @@ private fun FocusRunContent(
         }
 
         Spacer(Modifier.height(24.dp))
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Text("行为专注计时", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "行为计时根据已保存的会话与事件恢复，不受心率设备连接状态影响。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+        if (session.isActive) {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("行为专注计时", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "行为计时根据已保存的会话与事件恢复，不受心率设备连接状态影响。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HeartRateRunStatus(
+                snapshot = uiState.physiology,
+                active = true,
+                onRetry = onRetryPhysiology,
+                onStop = onStopPhysiology
+            )
+
+            uiState.restSuggestion.activeBreak?.let { activeBreak ->
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("建议休息中", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "剩余 ${formatFocusTime(uiState.restBreakRemainingMillis ?: 0L)}",
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = "本次休息 ${activeBreak.suggestion.durationMinutes} 分钟，不计入有效专注时间。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(
+                        onClick = onFinishSuggestedBreak,
+                        enabled = !uiState.isSuggestionActionRunning
+                    ) { Text("提前继续") }
+                }
+            }
+        } else {
+            FocusResultSummary(
+                analysis = uiState.analysis,
+                isLoading = uiState.isAnalysisLoading
             )
         }
 
-        HeartRateRunStatus(
-            snapshot = uiState.physiology,
-            active = session.isActive,
-            onRetry = onRetryPhysiology,
-            onStop = onStopPhysiology
-        )
-
-        Spacer(Modifier.weight(1f))
-        when (session.status) {
+        if (session.isActive) {
+            Spacer(Modifier.weight(1f))
+        } else {
+            Spacer(Modifier.height(24.dp))
+        }
+        if (uiState.restSuggestion.activeBreak == null) when (session.status) {
             FocusSessionStatus.FOCUSING -> Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -369,6 +447,104 @@ private fun FocusRunContent(
             }
         }
     }
+}
+
+@Composable
+private fun FocusResultSummary(
+    analysis: FocusSessionAnalysisResult?,
+    isLoading: Boolean
+) {
+    when {
+        isLoading -> CircularProgressIndicator()
+        analysis == null -> Text(
+            "结果暂不可用",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        else -> {
+            val score = analysis.behaviorScore
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("本次专注结果", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (analysis.session.targetAchieved) "目标已达成" else "目标未达成",
+                    color = if (analysis.session.targetAchieved) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Text("有效专注 ${formatFocusTime(score.effectiveDurationMillis)}")
+                Text("最长连续 ${formatFocusTime(score.longestContinuousDurationMillis)}")
+                Text(startDeviationText(analysis.session.startDeviationMillis))
+                when (score) {
+                    is FocusBehaviorScoreResult.Scored -> {
+                        Text(
+                            "行为总分 ${score.totalScore.roundToInt()} / 100",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text("有效率（40%） ${score.effectiveRateScore.roundToInt()} / 100")
+                        Text("连续性（30%） ${score.continuityScore.roundToInt()} / 100")
+                        Text("抗分心（30%） ${score.distractionControlScore.roundToInt()} / 100")
+                    }
+                    is FocusBehaviorScoreResult.InsufficientDuration -> Text(
+                        "可评估时长不足 5 分钟，本次只展示事实，不生成总分。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("生理摘要", style = MaterialTheme.typography.titleMedium)
+                val physiology = analysis.physiology
+                when {
+                    physiology.latestQuality == null -> Text("本次没有可用的生理窗口")
+                    physiology.latestQuality == HrvWindowQuality.INSUFFICIENT ->
+                        Text("最近窗口数据质量不足，不生成负荷分数")
+                    else -> {
+                        physiology.latestMeanHeartRateBpm?.let {
+                            Text("最近平均心率 ${it.roundToInt()} BPM")
+                        }
+                        physiology.latestRmssdMillis?.let {
+                            Text("最近 RMSSD ${it.roundToInt()} ms")
+                        }
+                        physiology.latestLoadScore?.let {
+                            Text("最近生理负荷 ${it.roundToInt()} / 100")
+                        }
+                        Text(
+                            physiology.latestTrend?.let(::resultTrendText)
+                                ?: "暂无可用趋势"
+                        )
+                    }
+                }
+                val accepted = analysis.suggestions.count {
+                    it.status == FocusRestSuggestionStatus.ACCEPTED
+                }
+                val ignored = analysis.suggestions.count {
+                    it.status == FocusRestSuggestionStatus.IGNORED
+                }
+                Text("休息建议 ${analysis.suggestions.size} 次 · 接受 $accepted · 忽略 $ignored")
+                Text(
+                    "生理结果用于观察本次会话状态，不是医学结论。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private fun startDeviationText(deviationMillis: Long?): String = when {
+    deviationMillis == null -> "本次没有计划开始时间"
+    deviationMillis > 0L -> "较计划晚开始 ${formatFocusTime(deviationMillis)}"
+    deviationMillis < 0L -> "较计划早开始 ${formatFocusTime(-deviationMillis)}"
+    else -> "按计划时间开始"
+}
+
+private fun resultTrendText(trend: PhysiologicalLoadTrend): String = when (trend) {
+    PhysiologicalLoadTrend.WARMING_UP -> "基线尚未建立完成"
+    PhysiologicalLoadTrend.BASELINE_RANGE -> "最近趋势接近本次基线"
+    PhysiologicalLoadTrend.ELEVATED_SINGLE_WINDOW -> "最近趋势短时升高"
+    PhysiologicalLoadTrend.SUSTAINED_ELEVATION -> "最近趋势持续升高"
+    PhysiologicalLoadTrend.INDETERMINATE -> "最近窗口不参与趋势判断"
 }
 
 @Composable

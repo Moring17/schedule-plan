@@ -3,6 +3,7 @@ package com.scheduleplan.data.local
 import com.scheduleplan.data.local.FocusPhysiologyMapper.toHeartRatePacket
 import com.scheduleplan.data.local.FocusPhysiologyMapper.toHrvWindowEntity
 import com.scheduleplan.data.local.FocusPhysiologyMapper.toHrvWindowResult
+import com.scheduleplan.data.local.FocusPhysiologyMapper.toSuggestionRecord
 import com.scheduleplan.data.local.dao.FocusPhysiologyDao
 import com.scheduleplan.data.local.dao.FocusSessionDao
 import com.scheduleplan.data.local.entity.FocusEventEntity
@@ -14,6 +15,7 @@ import com.scheduleplan.domain.focus.FocusSession
 import com.scheduleplan.domain.focus.FocusSessionResult
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
 import com.scheduleplan.domain.focus.FocusSessionStatus
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionRecord
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyAnalysisStore
 import com.scheduleplan.domain.focus.physiology.HeartRatePacket
 import com.scheduleplan.domain.focus.physiology.HrvWindowQualityReason
@@ -85,6 +87,11 @@ class RoomFocusPhysiologyAnalysisStore @Inject constructor(
         startExclusive = Long.MIN_VALUE,
         endInclusive = throughMillis
     ).map { it.toHrvWindowResult() }
+
+    override suspend fun suggestionHistory(
+        sessionId: Long
+    ): List<FocusRestSuggestionRecord> = physiology.getSuggestionHistory(sessionId)
+        .mapNotNull { it.toSuggestionRecord() }
 
     override suspend fun save(
         sessionId: Long,

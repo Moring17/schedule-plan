@@ -4,12 +4,14 @@ import com.scheduleplan.data.local.FocusPhysiologyMapper.toHeartRatePacket
 import com.scheduleplan.data.local.FocusPhysiologyMapper.toHrvWindowEntity
 import com.scheduleplan.data.local.FocusPhysiologyMapper.toHrvWindowResult
 import com.scheduleplan.data.local.FocusPhysiologyMapper.toSampleEntity
+import com.scheduleplan.data.local.FocusPhysiologyMapper.toSuggestionRecord
 import com.scheduleplan.data.local.FocusPhysiologyMapper.toTrendEvaluation
 import com.scheduleplan.domain.focus.physiology.HeartRateMeasurement
 import com.scheduleplan.domain.focus.physiology.HeartRatePacket
 import com.scheduleplan.domain.focus.physiology.HrvWindowQuality
 import com.scheduleplan.domain.focus.physiology.HrvWindowResult
 import com.scheduleplan.domain.focus.physiology.PhysiologicalLoadTrend
+import com.scheduleplan.domain.focus.physiology.FocusRestSuggestion
 import com.scheduleplan.domain.focus.physiology.PhysiologyTrendEvaluation
 import com.scheduleplan.domain.focus.physiology.PhysiologyTrendReason
 import com.scheduleplan.domain.focus.physiology.RrSource
@@ -48,7 +50,8 @@ class FocusPhysiologyMapperTest {
         )
         val evaluation = PhysiologyTrendEvaluation(
             75.0, 4.02, 32.0, PhysiologicalLoadTrend.ELEVATED_SINGLE_WINDOW,
-            null, setOf(PhysiologyTrendReason.NON_CONSECUTIVE_ELEVATION),
+            FocusRestSuggestion(durationMinutes = 3, generatedAtMillis = 61_000),
+            setOf(PhysiologyTrendReason.NON_CONSECUTIVE_ELEVATION),
             "m8d-d1-load-v1"
         )
 
@@ -56,6 +59,8 @@ class FocusPhysiologyMapperTest {
 
         assertEquals(window, row.toHrvWindowResult())
         assertEquals(evaluation, row.toTrendEvaluation())
+        assertEquals(3, row.toSuggestionRecord()?.durationMinutes)
+        assertEquals(61_000L, row.toSuggestionRecord()?.generatedAtMillis)
         assertEquals("[\"NON_CONSECUTIVE_ELEVATION\"]", row.trendReasonsJson)
     }
 }

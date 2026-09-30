@@ -36,7 +36,11 @@ data class FocusHrvWindowEntity(
     @ColumnInfo(name = "current_load_score") val currentLoadScore: Double?,
     @ColumnInfo(name = "trend") val trend: String,
     @ColumnInfo(name = "trend_reasons_json") val trendReasonsJson: String,
-    @ColumnInfo(name = "trend_algorithm_version") val trendAlgorithmVersion: String
+    @ColumnInfo(name = "trend_algorithm_version") val trendAlgorithmVersion: String,
+    @ColumnInfo(name = "suggestion_duration_minutes") val suggestionDurationMinutes: Int? = null,
+    @ColumnInfo(name = "suggestion_generated_at") val suggestionGeneratedAt: Long? = null,
+    @ColumnInfo(name = "suggestion_status") val suggestionStatus: String? = null,
+    @ColumnInfo(name = "suggestion_responded_at") val suggestionRespondedAt: Long? = null
 ) {
     init {
         if (quality == "INSUFFICIENT") {

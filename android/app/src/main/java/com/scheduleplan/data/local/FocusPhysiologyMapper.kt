@@ -12,6 +12,9 @@ import com.scheduleplan.domain.focus.physiology.HrvWindowQualityReason
 import com.scheduleplan.domain.focus.physiology.PhysiologyTrendEvaluation
 import com.scheduleplan.domain.focus.physiology.PhysiologyTrendReason
 import com.scheduleplan.domain.focus.physiology.PhysiologicalLoadTrend
+import com.scheduleplan.domain.focus.physiology.FocusRestSuggestion
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionStatus
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionRecord
 import org.json.JSONArray
 
 object FocusPhysiologyMapper {
@@ -43,7 +46,13 @@ object FocusPhysiologyMapper {
             currentLoadScore = evaluation.currentLoadScore,
             trend = evaluation.trend.name,
             trendReasonsJson = enumNamesJson(evaluation.reasons),
-            trendAlgorithmVersion = evaluation.algorithmVersion
+            trendAlgorithmVersion = evaluation.algorithmVersion,
+            suggestionDurationMinutes = evaluation.restSuggestion?.durationMinutes,
+            suggestionGeneratedAt = evaluation.restSuggestion?.generatedAtMillis,
+            suggestionStatus = evaluation.restSuggestion?.let {
+                FocusRestSuggestionStatus.PENDING.name
+            },
+            suggestionRespondedAt = null
         )
     }
 
@@ -69,10 +78,28 @@ object FocusPhysiologyMapper {
             baselineLnRmssd = baselineLnRmssd,
             currentLoadScore = currentLoadScore,
             trend = enumValueOf<PhysiologicalLoadTrend>(trend),
-            restSuggestion = null,
+            restSuggestion = if (suggestionStatus == FocusRestSuggestionStatus.PENDING.name) {
+                FocusRestSuggestion(
+                    durationMinutes = requireNotNull(suggestionDurationMinutes),
+                    generatedAtMillis = requireNotNull(suggestionGeneratedAt)
+                )
+            } else {
+                null
+            },
             reasons = enumNames<PhysiologyTrendReason>(trendReasonsJson),
             algorithmVersion = trendAlgorithmVersion
         )
+
+    fun FocusHrvWindowEntity.toSuggestionRecord(): FocusRestSuggestionRecord? {
+        val storedStatus = suggestionStatus ?: return null
+        return FocusRestSuggestionRecord(
+            windowEndedAtMillis = windowEndedAt,
+            durationMinutes = requireNotNull(suggestionDurationMinutes),
+            generatedAtMillis = requireNotNull(suggestionGeneratedAt),
+            status = enumValueOf<FocusRestSuggestionStatus>(storedStatus),
+            respondedAtMillis = suggestionRespondedAt
+        )
+    }
 
     fun HeartRatePacket.toSampleEntity(): FocusSensorSampleEntity {
         val rr = measurement.rrRaw

@@ -25,24 +25,24 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesVersion1To13AndPreservesPlanData() {
-        migrateAndAssert("migration-1-13.db", 1)
+    fun migratesVersion1To14AndPreservesPlanData() {
+        migrateAndAssert("migration-1-14.db", 1)
     }
 
     @Test
-    fun migratesVersion10To13AndPreservesPlanData() {
-        migrateAndAssert("migration-10-13.db", 10)
+    fun migratesVersion10To14AndPreservesPlanData() {
+        migrateAndAssert("migration-10-14.db", 10)
     }
 
     @Test
-    fun migratesVersion11To13AndPreservesPlanData() {
-        migrateAndAssert("migration-11-13.db", 11)
+    fun migratesVersion11To14AndPreservesPlanData() {
+        migrateAndAssert("migration-11-14.db", 11)
     }
 
     @Test
-    fun migratesRealVersion12SchemaTo13WithoutLosingExistingRows() {
-        val name = "migration-12-13.db"
-        createVersion12DatabaseFromExport(name).use { helper ->
+    fun migratesRealVersion12SchemaTo14WithoutLosingExistingRows() {
+        val name = "migration-12-14.db"
+        createDatabaseFromExport(name, 12).use { helper ->
             val legacy = helper.writableDatabase
             legacy.execSQL(
                 "INSERT INTO plans (id, title, description, priority, status, is_synced, " +
@@ -110,16 +110,65 @@ class AppDatabaseMigrationTest {
         }
     }
 
-    private fun createVersion12DatabaseFromExport(name: String): SupportSQLiteOpenHelper {
+    @Test
+    fun migratesRealVersion13SchemaTo14AndKeepsExistingWindow() {
+        val name = "migration-13-14.db"
+        createDatabaseFromExport(name, 13).use { helper ->
+            val legacy = helper.writableDatabase
+            legacy.execSQL(
+                "INSERT INTO focus_sessions (id, plan_id, plan_title_snapshot, main_tag_id, " +
+                    "main_tag_name_snapshot, planned_start_at, target_duration_sec, started_at, " +
+                    "ended_at, status, result, active_slot, created_at, updated_at) VALUES " +
+                    "(1, NULL, 'historical focus', NULL, 'Study', NULL, 1500, 1000, NULL, " +
+                    "'FOCUSING', NULL, 1, 1000, 1000)"
+            )
+            legacy.execSQL(
+                "INSERT INTO focus_hrv_windows (session_id, window_started_at, window_ended_at, " +
+                    "mean_heart_rate_bpm, valid_rr_count, total_rr_count, coverage, rejection_ratio, " +
+                    "quality, quality_reasons_json, rmssd_millis, ln_rmssd, sdnn_millis, " +
+                    "hrv_algorithm_version, baseline_mean_heart_rate_bpm, baseline_ln_rmssd, " +
+                    "current_load_score, trend, trend_reasons_json, trend_algorithm_version) VALUES " +
+                    "(1, 1000, 61000, 72.0, 60, 60, 1.0, 0.0, 'SUFFICIENT', '[]', " +
+                    "40.0, 3.68, 45.0, 'hrv-v1', 70.0, 3.8, 20.0, 'BASELINE_RANGE', '[]', 'load-v1')"
+            )
+        }
+
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*DatabaseModule.MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val migrated = database.openHelper.writableDatabase
+            migrated.query(
+                "SELECT current_load_score, suggestion_duration_minutes, suggestion_generated_at, " +
+                    "suggestion_status, suggestion_responded_at FROM focus_hrv_windows " +
+                    "WHERE session_id = 1 AND window_ended_at = 61000"
+            ).use { cursor ->
+                assertEquals(true, cursor.moveToFirst())
+                assertEquals(20.0, cursor.getDouble(0), 0.000_001)
+                assertEquals(true, cursor.isNull(1))
+                assertEquals(true, cursor.isNull(2))
+                assertEquals(true, cursor.isNull(3))
+                assertEquals(true, cursor.isNull(4))
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun createDatabaseFromExport(
+        name: String,
+        version: Int
+    ): SupportSQLiteOpenHelper {
         createdDatabases += name
         context.deleteDatabase(name)
         val schema = InstrumentationRegistry.getInstrumentation().context.assets
-            .open("com.scheduleplan.data.local.AppDatabase/12.json")
+            .open("com.scheduleplan.data.local.AppDatabase/$version.json")
             .bufferedReader().use { reader -> JSONObject(reader.readText()).getJSONObject("database") }
         val entities = schema.getJSONArray("entities")
         val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
             .name(name)
-            .callback(object : SupportSQLiteOpenHelper.Callback(12) {
+            .callback(object : SupportSQLiteOpenHelper.Callback(version) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     val placeholder = '$' + "{TABLE_NAME}"
                     for (index in 0 until entities.length()) {

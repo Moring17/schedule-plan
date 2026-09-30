@@ -10,6 +10,15 @@ import com.scheduleplan.domain.focus.FocusSessionController
 import com.scheduleplan.domain.focus.FocusSessionResult
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
 import com.scheduleplan.domain.focus.FocusSessionStatus
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionActionResult
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionController
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionRecord
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionState
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionStatus
+import com.scheduleplan.domain.focus.analysis.FocusSessionAnalysisAssembler
+import com.scheduleplan.domain.focus.analysis.FocusSessionAnalysisInput
+import com.scheduleplan.domain.focus.analysis.FocusSessionAnalysisProvider
+import com.scheduleplan.domain.focus.analysis.FocusSessionAnalysisResult
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyController
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologySnapshot
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyStartResult
@@ -91,6 +100,31 @@ class FocusRunViewModelTest {
     }
 
     @Test
+    fun `terminal session loads deterministic analysis once`() = runTest(dispatcher) {
+        val terminal = snapshot(targetDurationSec = 300).let { base ->
+            base.copy(
+                session = base.session.copy(
+                    endedAt = 601_000,
+                    status = FocusSessionStatus.COMPLETED,
+                    result = FocusSessionResult.COMPLETED,
+                    updatedAt = 601_000
+                )
+            )
+        }
+        val analysisProvider = FakeSessionAnalysisProvider()
+        val viewModel = viewModel(
+            controller = FakeFocusSessionController(terminal),
+            clock = MutableClock(900_000),
+            analysisProvider = analysisProvider
+        )
+        runCurrent()
+
+        assertEquals(1, analysisProvider.calls)
+        assertTrue(viewModel.uiState.value.analysis?.behaviorScore is com.scheduleplan.domain.focus.analysis.FocusBehaviorScoreResult.Scored)
+        viewModel.viewModelScope.cancel()
+    }
+
+    @Test
     fun `physiology snapshot is part of run ui state`() = runTest(dispatcher) {
         val physiology = FocusPhysiologySnapshot(
             sessionId = 1,
@@ -105,6 +139,30 @@ class FocusRunViewModelTest {
         runCurrent()
 
         assertEquals(physiology, viewModel.uiState.value.physiology)
+        viewModel.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `pending rest suggestion and active break remaining time are exposed`() = runTest(dispatcher) {
+        val suggestion = FocusRestSuggestionRecord(
+            windowEndedAtMillis = 600_000,
+            durationMinutes = 3,
+            generatedAtMillis = 600_000,
+            status = FocusRestSuggestionStatus.PENDING,
+            respondedAtMillis = null
+        )
+        val restSuggestions = FakeRestSuggestionController(
+            FocusRestSuggestionState(pending = suggestion)
+        )
+        val viewModel = viewModel(
+            controller = FakeFocusSessionController(snapshot()),
+            clock = MutableClock(610_000),
+            restSuggestionController = restSuggestions
+        )
+        runCurrent()
+
+        assertEquals(suggestion, viewModel.uiState.value.restSuggestion.pending)
+        assertEquals(null, viewModel.uiState.value.restBreakRemainingMillis)
         viewModel.viewModelScope.cancel()
     }
 
@@ -195,11 +253,15 @@ class FocusRunViewModelTest {
     private fun viewModel(
         controller: FocusSessionController,
         clock: FocusClock,
-        physiologyController: FocusPhysiologyController = FakeFocusPhysiologyController()
+        physiologyController: FocusPhysiologyController = FakeFocusPhysiologyController(),
+        restSuggestionController: FocusRestSuggestionController = FakeRestSuggestionController(),
+        analysisProvider: FocusSessionAnalysisProvider = FakeSessionAnalysisProvider()
     ): FocusRunViewModel = FocusRunViewModel(
         savedStateHandle = SavedStateHandle(mapOf("sessionId" to 1L)),
         focusSessionController = controller,
         physiologyController = physiologyController,
+        restSuggestionController = restSuggestionController,
+        analysisProvider = analysisProvider,
         clock = clock
     )
 
@@ -220,6 +282,48 @@ class FocusRunViewModelTest {
             ),
             events = emptyList()
         )
+}
+
+class FakeSessionAnalysisProvider : FocusSessionAnalysisProvider {
+    var calls = 0
+
+    override suspend fun analyze(snapshot: FocusSessionSnapshot): FocusSessionAnalysisResult {
+        calls += 1
+        return FocusSessionAnalysisAssembler.assemble(
+            FocusSessionAnalysisInput(
+                snapshot = snapshot,
+                physiologyWindows = emptyList(),
+                suggestions = emptyList(),
+                evaluatedAtMillis = snapshot.session.endedAt ?: snapshot.session.updatedAt
+            )
+        )
+    }
+}
+
+class FakeRestSuggestionController(
+    initial: FocusRestSuggestionState = FocusRestSuggestionState()
+) : FocusRestSuggestionController {
+    private val state = MutableStateFlow(initial)
+
+    override fun observe(sessionId: Long): Flow<FocusRestSuggestionState> = state
+
+    override suspend fun accept(
+        sessionId: Long,
+        windowEndedAtMillis: Long
+    ): FocusRestSuggestionActionResult = FocusRestSuggestionActionResult.NoChange(state.value)
+
+    override suspend fun ignore(
+        sessionId: Long,
+        windowEndedAtMillis: Long
+    ): FocusRestSuggestionActionResult = FocusRestSuggestionActionResult.NoChange(state.value)
+
+    override suspend fun finishBreak(
+        sessionId: Long
+    ): FocusRestSuggestionActionResult = FocusRestSuggestionActionResult.NoChange(state.value)
+
+    override suspend fun reconcile(
+        sessionId: Long
+    ): FocusRestSuggestionActionResult = FocusRestSuggestionActionResult.NoChange(state.value)
 }
 
 class FakeFocusPhysiologyController(

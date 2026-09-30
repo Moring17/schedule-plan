@@ -282,6 +282,27 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_13_14 = object : Migration(13, 14) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "ALTER TABLE `focus_hrv_windows` " +
+                    "ADD COLUMN `suggestion_duration_minutes` INTEGER"
+            )
+            db.execSQL(
+                "ALTER TABLE `focus_hrv_windows` " +
+                    "ADD COLUMN `suggestion_generated_at` INTEGER"
+            )
+            db.execSQL(
+                "ALTER TABLE `focus_hrv_windows` " +
+                    "ADD COLUMN `suggestion_status` TEXT"
+            )
+            db.execSQL(
+                "ALTER TABLE `focus_hrv_windows` " +
+                    "ADD COLUMN `suggestion_responded_at` INTEGER"
+            )
+        }
+    }
+
     internal val MIGRATIONS: Array<Migration> by lazy {
         arrayOf(
             MIGRATION_1_2,
@@ -295,7 +316,8 @@ object DatabaseModule {
             MIGRATION_9_10,
             MIGRATION_10_11,
             MIGRATION_11_12,
-            MIGRATION_12_13
+            MIGRATION_12_13,
+            MIGRATION_13_14
         )
     }
 }

@@ -11,6 +11,11 @@ import com.scheduleplan.domain.focus.FocusProtectionSignal
 import com.scheduleplan.domain.focus.FocusProtectionState
 import com.scheduleplan.domain.focus.FocusSessionController
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionActionResult
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionController
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionState
+import com.scheduleplan.domain.focus.analysis.FocusSessionAnalysisProvider
+import com.scheduleplan.domain.focus.analysis.FocusSessionAnalysisResult
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologyController
 import com.scheduleplan.domain.focus.physiology.FocusPhysiologySnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -41,8 +46,13 @@ data class FocusRunUiState(
     val hasReachedTarget: Boolean = false,
     val overtimeMillis: Long = 0L,
     val physiology: FocusPhysiologySnapshot? = null,
+    val restSuggestion: FocusRestSuggestionState = FocusRestSuggestionState(),
+    val restBreakRemainingMillis: Long? = null,
+    val analysis: FocusSessionAnalysisResult? = null,
+    val isAnalysisLoading: Boolean = false,
     val protectionState: FocusProtectionState = FocusProtectionState.Off,
     val isCommandRunning: Boolean = false,
+    val isSuggestionActionRunning: Boolean = false,
     val confirmation: FocusRunConfirmation? = null,
     val message: String? = null,
     val error: String? = null
@@ -53,12 +63,15 @@ class FocusRunViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val focusSessionController: FocusSessionController,
     private val physiologyController: FocusPhysiologyController,
+    private val restSuggestionController: FocusRestSuggestionController,
+    private val analysisProvider: FocusSessionAnalysisProvider,
     private val clock: FocusClock
 ) : ViewModel() {
     private val sessionId = savedStateHandle.get<Long>(ROUTE_SESSION_ID) ?: 0L
     private val _uiState = MutableStateFlow(FocusRunUiState())
     private val protectionSignalMutex = Mutex()
     private var physiologyStartRequested = false
+    private var analysisRequestedForSessionId: Long? = null
     val uiState: StateFlow<FocusRunUiState> = _uiState.asStateFlow()
 
     init {
@@ -68,6 +81,7 @@ class FocusRunViewModel @Inject constructor(
             }
         } else {
             observeSession()
+            reconcileRestSuggestion()
         }
     }
 
@@ -127,6 +141,18 @@ class FocusRunViewModel @Inject constructor(
         }
     }
 
+    fun acceptRestSuggestion(windowEndedAtMillis: Long) = executeRestSuggestionAction {
+        restSuggestionController.accept(sessionId, windowEndedAtMillis)
+    }
+
+    fun ignoreRestSuggestion(windowEndedAtMillis: Long) = executeRestSuggestionAction {
+        restSuggestionController.ignore(sessionId, windowEndedAtMillis)
+    }
+
+    fun finishSuggestedBreak() = executeRestSuggestionAction {
+        restSuggestionController.finishBreak(sessionId)
+    }
+
     fun notifyProtectionFailure(message: String) {
         showProtectionError(message)
     }
@@ -149,9 +175,18 @@ class FocusRunViewModel @Inject constructor(
             combine(
                 focusSessionController.observeSession(sessionId),
                 ticker(),
-                physiologyController.observe(sessionId)
-            ) { snapshot, nowMillis, physiology -> Triple(snapshot, nowMillis, physiology) }
-                .collect { (snapshot, nowMillis, physiology) ->
+                physiologyController.observe(sessionId),
+                restSuggestionController.observe(sessionId)
+            ) { snapshot, nowMillis, physiology, restSuggestion ->
+                FocusRunObservation(snapshot, nowMillis, physiology, restSuggestion)
+            }.collect { observation ->
+                    val snapshot = observation.snapshot
+                    val nowMillis = observation.nowMillis
+                    val physiology = observation.physiology
+                    val restSuggestion = observation.restSuggestion
+                    val remainingMillis = restSuggestion.activeBreak?.let {
+                        (it.endsAtMillis - nowMillis).coerceAtLeast(0L)
+                    }
                     if (snapshot?.session?.isActive == true && !physiologyStartRequested) {
                         physiologyStartRequested = true
                         try {
@@ -170,6 +205,8 @@ class FocusRunViewModel @Inject constructor(
                                 isLoading = false,
                                 snapshot = null,
                                 physiology = physiology,
+                                restSuggestion = restSuggestion,
+                                restBreakRemainingMillis = remainingMillis,
                                 error = "找不到该专注会话"
                             )
                         }
@@ -185,11 +222,101 @@ class FocusRunViewModel @Inject constructor(
                                 hasReachedTarget = progress.hasReachedTarget,
                                 overtimeMillis = progress.overtimeMillis,
                                 physiology = physiology,
+                                restSuggestion = restSuggestion,
+                                restBreakRemainingMillis = remainingMillis,
                                 error = null
                             )
                         }
+                        if (!snapshot.session.isActive) loadAnalysis(snapshot)
                     }
                 }
+        }
+    }
+
+    private fun loadAnalysis(snapshot: FocusSessionSnapshot) {
+        if (analysisRequestedForSessionId == snapshot.session.id) return
+        analysisRequestedForSessionId = snapshot.session.id
+        _uiState.update { it.copy(isAnalysisLoading = true) }
+        viewModelScope.launch {
+            try {
+                val analysis = analysisProvider.analyze(snapshot)
+                _uiState.update {
+                    it.copy(analysis = analysis, isAnalysisLoading = false)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                analysisRequestedForSessionId = null
+                _uiState.update {
+                    it.copy(
+                        isAnalysisLoading = false,
+                        message = "专注结果读取失败，请重新进入此页面"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun reconcileRestSuggestion() = viewModelScope.launch {
+        try {
+            applyRestSuggestionResult(restSuggestionController.reconcile(sessionId))
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            _uiState.update { it.copy(message = "休息建议状态恢复失败，专注计时不受影响") }
+        }
+    }
+
+    private fun executeRestSuggestionAction(
+        action: suspend () -> FocusRestSuggestionActionResult
+    ) {
+        if (_uiState.value.isSuggestionActionRunning) return
+        _uiState.update { it.copy(isSuggestionActionRunning = true, message = null) }
+        viewModelScope.launch {
+            try {
+                applyRestSuggestionResult(action())
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSuggestionActionRunning = false,
+                        message = "休息建议操作失败，专注计时不受影响"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun applyRestSuggestionResult(result: FocusRestSuggestionActionResult) {
+        when (result) {
+            is FocusRestSuggestionActionResult.Updated -> updateRestSuggestion(result.state)
+            is FocusRestSuggestionActionResult.NoChange -> updateRestSuggestion(result.state)
+            FocusRestSuggestionActionResult.SuggestionNotFound -> _uiState.update {
+                it.copy(
+                    isSuggestionActionRunning = false,
+                    message = "该休息建议已失效"
+                )
+            }
+            is FocusRestSuggestionActionResult.Failed -> _uiState.update {
+                it.copy(
+                    isSuggestionActionRunning = false,
+                    message = result.message ?: "休息建议操作失败"
+                )
+            }
+        }
+    }
+
+    private fun updateRestSuggestion(state: FocusRestSuggestionState) {
+        val remainingMillis = state.activeBreak?.let {
+            (it.endsAtMillis - clock.nowMillis()).coerceAtLeast(0L)
+        }
+        _uiState.update {
+            it.copy(
+                restSuggestion = state,
+                restBreakRemainingMillis = remainingMillis,
+                isSuggestionActionRunning = false
+            )
         }
     }
 
@@ -300,3 +427,10 @@ class FocusRunViewModel @Inject constructor(
         const val TICK_INTERVAL_MILLIS = 1_000L
     }
 }
+
+private data class FocusRunObservation(
+    val snapshot: FocusSessionSnapshot?,
+    val nowMillis: Long,
+    val physiology: FocusPhysiologySnapshot,
+    val restSuggestion: FocusRestSuggestionState
+)

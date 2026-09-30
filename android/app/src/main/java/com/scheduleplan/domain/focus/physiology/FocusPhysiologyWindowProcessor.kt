@@ -1,7 +1,8 @@
 package com.scheduleplan.domain.focus.physiology
 
-import com.scheduleplan.domain.focus.FocusEventType
 import com.scheduleplan.domain.focus.FocusSessionSnapshot
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionRecord
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionStatus
 import javax.inject.Inject
 
 interface FocusPhysiologyAnalysisStore {
@@ -21,6 +22,8 @@ interface FocusPhysiologyAnalysisStore {
         sessionId: Long,
         throughMillis: Long
     ): List<HrvWindowResult>
+
+    suspend fun suggestionHistory(sessionId: Long): List<FocusRestSuggestionRecord>
 
     suspend fun save(
         sessionId: Long,
@@ -45,6 +48,7 @@ class FocusPhysiologyWindowProcessor @Inject constructor(
         val snapshot = store.session(sessionId)
             ?: return FocusPhysiologyWindowProcessResult(0, null, null)
         val windows = store.windowsThrough(sessionId, throughMillis).toMutableList()
+        val suggestionHistory = store.suggestionHistory(sessionId).toMutableList()
         val storedEnds = windows.mapTo(mutableSetOf(), HrvWindowResult::windowEndedAtMillis)
         var processedCount = 0
         var latestEvaluation: PhysiologyTrendEvaluation? = null
@@ -67,16 +71,22 @@ class FocusPhysiologyWindowProcessor @Inject constructor(
                         hasOpenExclusion = snapshot.events.any {
                             it.isOpen && it.type.excludesFocusTime
                         },
-                        priorSuggestionCount = snapshot.events.count {
-                            it.type == FocusEventType.SUGGESTED_BREAK
-                        },
-                        lastSuggestionAtMillis = snapshot.events
-                            .filter { it.type == FocusEventType.SUGGESTED_BREAK }
-                            .maxOfOrNull { it.startedAt },
+                        priorSuggestionCount = suggestionHistory.size,
+                        lastSuggestionAtMillis = suggestionHistory
+                            .maxOfOrNull(FocusRestSuggestionRecord::generatedAtMillis),
                         evaluatedAtMillis = range.endedAtMillis
                     )
                 )
                 store.save(sessionId, window, evaluation)
+                evaluation.restSuggestion?.let { suggestion ->
+                    suggestionHistory += FocusRestSuggestionRecord(
+                        windowEndedAtMillis = window.windowEndedAtMillis,
+                        durationMinutes = suggestion.durationMinutes,
+                        generatedAtMillis = suggestion.generatedAtMillis,
+                        status = FocusRestSuggestionStatus.PENDING,
+                        respondedAtMillis = null
+                    )
+                }
                 windows += window
                 storedEnds += range.endedAtMillis
                 processedCount += 1

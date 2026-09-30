@@ -24,6 +24,7 @@ import com.scheduleplan.domain.focus.physiology.HrvWindowQualityReason
 import com.scheduleplan.domain.focus.physiology.PhysiologyTrendEvaluation
 import com.scheduleplan.domain.focus.physiology.PhysiologyTrendReason
 import com.scheduleplan.domain.focus.physiology.PhysiologicalLoadTrend
+import com.scheduleplan.domain.focus.analysis.FocusRestSuggestionStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -293,6 +294,47 @@ class FocusPhysiologyPersistenceTest {
         assertEquals("[\"NON_CONSECUTIVE_ELEVATION\"]", stored.trendReasonsJson)
     }
 
+    @Test
+    fun suggestionLifecycleQueriesAreOrderedRecoverableAndIdempotent() = runBlocking {
+        val sessionId = insertSession()
+        val dao = database.focusPhysiologyDao()
+        dao.upsertWindow(suggestionWindow(sessionId, 61_000, durationMinutes = 3))
+        dao.upsertWindow(suggestionWindow(sessionId, 91_000, durationMinutes = 5))
+
+        assertEquals(91_000L, dao.getLatestPendingSuggestion(sessionId)?.windowEndedAt)
+        assertEquals(2, dao.observeSuggestionHistory(sessionId).first().size)
+        assertEquals(
+            dao.observeSuggestionHistory(sessionId).first(),
+            dao.getSuggestionHistory(sessionId)
+        )
+        assertEquals(
+            1,
+            dao.updatePendingSuggestionStatus(
+                sessionId = sessionId,
+                windowEndedAt = 91_000,
+                status = FocusRestSuggestionStatus.IGNORED.name,
+                respondedAt = 92_000
+            )
+        )
+        assertEquals(
+            0,
+            dao.updatePendingSuggestionStatus(
+                sessionId = sessionId,
+                windowEndedAt = 91_000,
+                status = FocusRestSuggestionStatus.ACCEPTED.name,
+                respondedAt = 93_000
+            )
+        )
+
+        assertEquals(61_000L, dao.getLatestPendingSuggestion(sessionId)?.windowEndedAt)
+        val history = dao.observeSuggestionHistory(sessionId).first()
+        assertEquals(
+            listOf(FocusRestSuggestionStatus.PENDING.name, FocusRestSuggestionStatus.IGNORED.name),
+            history.map { it.suggestionStatus }
+        )
+        assertEquals(92_000L, history.last().suggestionRespondedAt)
+    }
+
     private suspend fun insertSession(): Long = database.focusSessionDao().insertSession(
         FocusSessionEntity(
             planId = null,
@@ -326,5 +368,36 @@ class FocusPhysiologyPersistenceTest {
         rrRawJson = "[800,820]",
         energyExpended = null,
         sensorContact = "DETECTED"
+    )
+
+    private fun suggestionWindow(
+        sessionId: Long,
+        endedAt: Long,
+        durationMinutes: Int
+    ) = FocusHrvWindowEntity(
+        sessionId = sessionId,
+        windowStartedAt = endedAt - 60_000,
+        windowEndedAt = endedAt,
+        meanHeartRateBpm = 80.0,
+        validRrCount = 60,
+        totalRrCount = 60,
+        coverage = 1.0,
+        rejectionRatio = 0.0,
+        quality = "SUFFICIENT",
+        qualityReasonsJson = "[]",
+        rmssdMillis = 30.0,
+        lnRmssd = 3.4,
+        sdnnMillis = 40.0,
+        hrvAlgorithmVersion = "hrv-v1",
+        baselineMeanHeartRateBpm = 70.0,
+        baselineLnRmssd = 3.7,
+        currentLoadScore = 50.0,
+        trend = "SUSTAINED_ELEVATION",
+        trendReasonsJson = "[]",
+        trendAlgorithmVersion = "load-v1",
+        suggestionDurationMinutes = durationMinutes,
+        suggestionGeneratedAt = endedAt,
+        suggestionStatus = FocusRestSuggestionStatus.PENDING.name,
+        suggestionRespondedAt = null
     )
 }

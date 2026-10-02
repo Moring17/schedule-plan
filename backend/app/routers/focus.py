@@ -1,6 +1,7 @@
 """Bounded HTTP adapter for focus ingestion; never logs request bodies."""
 
 import json
+import re
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import ValidationError
@@ -14,6 +15,8 @@ from app.schemas.focus import (
     CONTRACT_VERSION, RECORD_MODELS, JsonFloat,
 )
 from app.services.focus_ingestion import FocusIngestionModule, FocusError, OwnerContext
+from app.schemas.focus_summary import FocusSummarySuccess
+from app.services.focus_statistics import FocusStatisticsService
 
 router = APIRouter(prefix="/api/v1/focus", tags=["focus"])
 MAX_BODY_BYTES = 256 * 1024
@@ -55,6 +58,10 @@ def get_focus_owner(request: Request) -> OwnerContext:
 
 def get_ingestion(db=Depends(get_db)) -> FocusIngestionModule:
     return FocusIngestionModule(db, raw_enabled=get_settings().FOCUS_RAW_PHYSIOLOGY_ENABLED)
+
+
+def get_statistics(db=Depends(get_db)) -> FocusStatisticsService:
+    return FocusStatisticsService(db)
 
 
 def reject_constant(_: str):
@@ -136,6 +143,17 @@ async def put_chunk(client_id: str, data_type: str, chunk_index: str, request: R
 async def sync_status(client_id: str, owner=Depends(get_focus_owner), service=Depends(get_ingestion)):
     validate_path(client_id)
     return success(await service.get_status(owner, client_id))
+
+
+@router.get("/sessions/{server_session_id}/summary", response_model=FocusSummarySuccess,
+            responses={401: {"description": "AUTH_REQUIRED"}, 404: {"description": "SESSION_NOT_FOUND"},
+                       409: {"description": "SESSION_NOT_COMPLETE"}, 422: {"description": "INVALID_FIELD"},
+                       503: {"description": "SERVER_UNAVAILABLE"}})
+async def session_summary(server_session_id: str, owner=Depends(get_focus_owner), service=Depends(get_statistics)):
+    """Read-only summary by server ID (not the UUID used by sync routes)."""
+    if not re.fullmatch(r"[1-9][0-9]{0,18}", server_session_id):
+        raise FocusError("INVALID_FIELD")
+    return success(await service.get_focus_session_summary(owner, int(server_session_id)))
 
 
 async def focus_error_handler(_: Request, error: FocusError):

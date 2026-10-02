@@ -18,6 +18,8 @@ from app.ai.providers import get_active_provider
 from app.ai.session_lock import session_guard
 from app.ai.summary import maybe_summarize
 from app.ai.tools import TOOL_SPECS, execute_tool
+from app.mcp.focus_contract import FOCUS_TOOL_SPEC
+from app.services.focus_ingestion import OwnerContext
 
 SESSION_ID = "home"
 MAX_HISTORY = 15
@@ -83,10 +85,12 @@ async def run_chat(
     user_text: str,
     session_id: str = SESSION_ID,
     health_summary: str | None = None,
+    *,
+    focus_owner: OwnerContext | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """串行执行同一会话的一轮在线对话。"""
     async with session_guard(session_id):
-        async for event in _run_chat_locked(db, user_text, session_id, health_summary):
+        async for event in _run_chat_locked(db, user_text, session_id, health_summary, focus_owner=focus_owner):
             yield event
 
 
@@ -95,6 +99,8 @@ async def _run_chat_locked(
     user_text: str,
     session_id: str = SESSION_ID,
     health_summary: str | None = None,
+    *,
+    focus_owner: OwnerContext | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """执行一轮对话，产出 SSE 事件流。
 
@@ -120,6 +126,7 @@ async def _run_chat_locked(
         messages.extend(history)
 
         client = LLMClient(await get_active_provider(db))
+        tools = TOOL_SPECS + ([FOCUS_TOOL_SPEC] if get_settings().FOCUS_MCP_ENABLED and focus_owner else [])
         max_rounds = get_settings().AI_MAX_TOOL_ROUNDS
         final_content = ""
         final_thinking = ""
@@ -131,7 +138,7 @@ async def _run_chat_locked(
             tool_calls: dict[int, dict[str, Any]] = {}
             finish_reason: str | None = None
 
-            async for event in client.stream_chat(messages, tools=TOOL_SPECS):
+            async for event in client.stream_chat(messages, tools=tools):
                 kind = event["kind"]
                 if kind == "thinking":
                     thinking_parts.append(event["text"])
@@ -184,7 +191,7 @@ async def _run_chat_locked(
                 except json.JSONDecodeError:
                     args = {}
                 yield _sse_event("tool", {"name": c["name"], "input": args})
-                result = await execute_tool(db, c["name"], args)
+                result = await execute_tool(db, c["name"], args, focus_owner=focus_owner)
                 ok = bool(result.get("ok"))
                 summary = result.get("message") or ("" if ok else result.get("error", "失败"))
                 yield _sse_event(

@@ -18,6 +18,10 @@ from app.models.ai import (
 from app.models.plan import Plan, PlanStatus
 from app.models.tag import Tag
 from app.ai.memory import remember, retrieve_memories
+from app.config import get_settings
+from app.mcp.focus_client import FocusAnalysisClient
+from app.mcp.focus_contract import TOOL_NAME, failure
+from app.services.focus_ingestion import OwnerContext
 
 
 def _ok(**kwargs: Any) -> dict[str, Any]:
@@ -221,8 +225,22 @@ TOOL_SPECS: list[dict[str, Any]] = [
 ]
 
 
-async def execute_tool(db: AsyncSession, name: str, args: dict[str, Any]) -> dict[str, Any]:
+async def execute_tool(db: AsyncSession, name: str, args: dict[str, Any], *,
+                       focus_owner: OwnerContext | None = None) -> dict[str, Any]:
     """按名称执行工具，返回给模型的结果（dict，最终会序列化为 JSON）。"""
+    if name == TOOL_NAME:
+        if not get_settings().FOCUS_MCP_ENABLED:
+            result = failure("TOOL_NOT_ALLOWED")
+        elif focus_owner is None:
+            result = failure("AUTH_REQUIRED")
+        elif not isinstance(args, dict) or set(args) != {"session_id"}:
+            result = failure("INVALID_FIELD")
+        else:
+            result = await FocusAnalysisClient().get_focus_session_summary(focus_owner, args["session_id"])
+        data = result.model_dump(mode="json", by_alias=True)
+        data["message"] = ("专注摘要已读取" if result.ok else
+                           f"专注数据暂不可用（{result.error_code}），可继续普通对话；请勿推断缺失数据。")
+        return data
     handler = _HANDLERS.get(name)
     if handler is None:
         return _err(f"未知工具: {name}")

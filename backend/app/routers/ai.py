@@ -4,7 +4,7 @@ import json
 import logging
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,6 +54,8 @@ from app.schemas.ai import (
 )
 from app.schemas.common import success
 from app.security import chat_rate_limit, push_rate_limit
+from app.routers.focus import get_focus_owner
+from app.services.focus_ingestion import FocusError, OwnerContext
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 logger = logging.getLogger(__name__)
@@ -79,17 +81,27 @@ def _sse_format(event: dict) -> str:
     return f"event: {kind}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
 
 
+def optional_focus_owner(request: Request) -> OwnerContext | None:
+    # Legacy chat may remain key-free; focus access must still fail closed.
+    try:
+        return get_focus_owner(request)
+    except FocusError:
+        return None
+
+
 @router.post("/chat", dependencies=[Depends(chat_rate_limit)])
 async def chat(
     payload: ChatRequest,
     db: AsyncSession = Depends(get_db),
+    focus_owner: OwnerContext | None = Depends(optional_focus_owner),
 ) -> StreamingResponse:
     async def event_stream():
         async for event in run_chat(
             db,
             payload.message,
             payload.session_id,
-            health_summary=payload.health_summary
+            health_summary=payload.health_summary,
+            focus_owner=focus_owner,
         ):
             yield _sse_format(event)
 

@@ -16,6 +16,7 @@ settings = get_settings()
 engine = create_async_engine(
     settings.database_url,
     echo=settings.DEBUG,
+    hide_parameters=True,  # Debug SQL must not expose keys, titles or physiology.
     pool_pre_ping=True,
     pool_recycle=1800,  # 睡眠/长闲后回收陈旧连接，避免复用已断开的 TCP 连接
     pool_size=10,

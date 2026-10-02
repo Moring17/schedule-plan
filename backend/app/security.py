@@ -60,6 +60,13 @@ async def api_key_middleware(
         return await call_next(request)
 
     if request.headers.get("x-api-key") != expected:
+        if path.startswith("/api/v1/focus/"):
+            return JSONResponse(
+                status_code=401,
+                content={"detail": {"errorCode": "AUTH_REQUIRED", "message": "AUTH_REQUIRED",
+                                    "retryable": False, "safeContext": {}}},
+                headers={"WWW-Authenticate": "X-API-Key"},
+            )
         return JSONResponse(
             status_code=401,
             content={"detail": "缺少或错误的 X-API-Key"},

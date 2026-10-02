@@ -1,0 +1,143 @@
+"""Bounded HTTP adapter for focus ingestion; never logs request bodies."""
+
+import json
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import ValidationError
+from starlette.responses import JSONResponse
+
+from app.config import get_settings
+from app.database import get_db
+from app.schemas.common import success
+from app.schemas.focus import (
+    FocusSessionManifestV1, FocusChunkV1, FocusSuccess, canonical_uuid,
+    CONTRACT_VERSION, RECORD_MODELS, JsonFloat,
+)
+from app.services.focus_ingestion import FocusIngestionModule, FocusError, OwnerContext
+
+router = APIRouter(prefix="/api/v1/focus", tags=["focus"])
+MAX_BODY_BYTES = 256 * 1024
+
+
+def request_schema(model) -> dict:
+    """Inline schemas document bounded manual parsing without unresolved refs."""
+    schema = model.model_json_schema(by_alias=True)
+    definitions = schema.pop("$defs", {})
+
+    def resolve(value):
+        if isinstance(value, list):
+            return [resolve(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        if "$ref" in value:
+            return resolve(definitions[value["$ref"].rsplit("/", 1)[1]])
+        return {key: resolve(item) for key, item in value.items()}
+
+    schema = resolve(schema)
+    if model is FocusChunkV1:
+        schema["properties"]["records"]["items"] = {
+            "oneOf": [request_schema(record) for record in RECORD_MODELS.values()]}
+    return schema
+
+
+def request_documentation(model) -> dict:
+    return {"requestBody": {"required": True, "content": {
+        "application/json": {"schema": request_schema(model)}}}}
+
+
+def get_focus_owner(request: Request) -> OwnerContext:
+    """Fail closed for new focus routes, even during legacy key-free rollout."""
+    key = get_settings().API_SHARED_KEY.strip()
+    if not key or request.headers.get("x-api-key") != key:
+        raise FocusError("AUTH_REQUIRED", 401)
+    return OwnerContext(1)
+
+
+def get_ingestion(db=Depends(get_db)) -> FocusIngestionModule:
+    return FocusIngestionModule(db, raw_enabled=get_settings().FOCUS_RAW_PHYSIOLOGY_ENABLED)
+
+
+def reject_constant(_: str):
+    raise ValueError("non-finite JSON value")
+
+
+def unique_object(pairs: list[tuple]) -> dict:
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate JSON key")
+        value[key] = item
+    return value
+
+
+async def read_value(request: Request, schema):
+    size = request.headers.get("content-length")
+    if size:
+        try:
+            if int(size) > MAX_BODY_BYTES:
+                raise FocusError("PAYLOAD_TOO_LARGE", 413)
+        except ValueError:
+            raise FocusError("INVALID_FIELD") from None
+    body = bytearray()
+    async for part in request.stream():
+        if len(body) + len(part) > MAX_BODY_BYTES:
+            raise FocusError("PAYLOAD_TOO_LARGE", 413)
+        body.extend(part)
+    try:
+        data = json.loads(body, parse_constant=reject_constant, parse_float=JsonFloat,
+                          object_pairs_hook=unique_object)
+        if not isinstance(data, dict):
+            raise ValueError("object required")
+        if "contractVersion" in data and data["contractVersion"] != CONTRACT_VERSION:
+            raise FocusError("UNSUPPORTED_CONTRACT_VERSION", 426,
+                             context={"supported": [CONTRACT_VERSION]})
+        return schema.model_validate(data)
+    except ValidationError as error:
+        failures = error.errors(include_input=False, include_context=False)
+        if any(item["type"] == "literal_error" for item in failures):
+            raise FocusError("UNSUPPORTED_ENUM_VALUE") from None
+        raise FocusError("INVALID_FIELD") from None
+    except (ValueError, UnicodeError):
+        # Pydantic errors contain input values: never forward them to response/log.
+        raise FocusError("INVALID_FIELD") from None
+
+
+def validate_path(client_id: str) -> None:
+    try:
+        canonical_uuid(client_id)
+    except ValueError:
+        raise FocusError("INVALID_FIELD") from None
+
+
+@router.put("/sessions/{client_id}", response_model=FocusSuccess,
+            openapi_extra=request_documentation(FocusSessionManifestV1))
+async def put_manifest(client_id: str, request: Request,
+                       owner=Depends(get_focus_owner), service=Depends(get_ingestion)):
+    validate_path(client_id)
+    manifest = await read_value(request, FocusSessionManifestV1)
+    if manifest.client_session_id != client_id:
+        raise FocusError("INVALID_FIELD")
+    return success(await service.put_manifest(owner, manifest))
+
+
+@router.put("/sessions/{client_id}/chunks/{data_type}/{chunk_index}", response_model=FocusSuccess,
+            openapi_extra=request_documentation(FocusChunkV1))
+async def put_chunk(client_id: str, data_type: str, chunk_index: str, request: Request,
+                    owner=Depends(get_focus_owner), service=Depends(get_ingestion)):
+    validate_path(client_id)
+    chunk = await read_value(request, FocusChunkV1)
+    if (chunk.client_session_id != client_id or chunk.data_type != data_type
+            or str(chunk.chunk_index) != chunk_index):
+        raise FocusError("INVALID_FIELD")
+    return success(await service.put_chunk(owner, chunk))
+
+
+@router.get("/sessions/{client_id}/sync-status", response_model=FocusSuccess)
+async def sync_status(client_id: str, owner=Depends(get_focus_owner), service=Depends(get_ingestion)):
+    validate_path(client_id)
+    return success(await service.get_status(owner, client_id))
+
+
+async def focus_error_handler(_: Request, error: FocusError):
+    headers = {"WWW-Authenticate": "X-API-Key"} if error.status == 401 else None
+    return JSONResponse(status_code=error.status, content={"detail": error.detail()}, headers=headers)

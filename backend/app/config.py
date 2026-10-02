@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field
 
 
 # Android 直连默认值由 backend/tests/test_ai_provider_contract.py 做跨端一致性守护。
@@ -46,6 +47,12 @@ class Settings(BaseSettings):
     MYSQL_USER: str = "root"
     MYSQL_PASSWORD: str = ""
     MYSQL_DATABASE: str = "schedule_plan"
+
+    # Focus raw data remains opt-in until production encryption is verified.
+    FOCUS_RAW_PHYSIOLOGY_ENABLED: bool = False
+    FOCUS_RAW_RETENTION_DAYS: int = Field(default=30, ge=1, le=365)
+    FOCUS_RAW_RETENTION_BATCH_SIZE: int = Field(default=5000, ge=1, le=10000)
+    FOCUS_RAW_RETENTION_SCHEDULER: bool = False
 
     # AI 伴侣（OpenAI 兼容，DeepSeek / GPT 可切换）
     AI_PROVIDER: str = "deepseek"

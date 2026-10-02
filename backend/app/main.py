@@ -2,6 +2,7 @@
 
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,7 +14,9 @@ from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
 from app.ai.heartbeat import run_heartbeat
 from app.ai.memory import backfill_embeddings
-from app.routers import ai, plans, stats, sync, tags
+from app.routers import ai, focus, plans, stats, sync, tags
+from app.services.focus_ingestion import FocusError
+from app.services.focus_retention import FocusRawRetentionModule
 from app.security import api_key_middleware
 from app.services.backup import backup_if_due
 from app.services.push import redeliver_pending
@@ -38,6 +41,7 @@ def _cors_origins() -> list[str]:
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     scheduler: AsyncIOScheduler | None = None
+    retention_scheduler: AsyncIOScheduler | None = None
     if settings.HEARTBEAT_SCHEDULER:
         scheduler = AsyncIOScheduler(timezone="Asia/Shanghai")
 
@@ -100,9 +104,30 @@ async def lifespan(_: FastAPI):
 
         scheduler.start()
         logger.info("心跳调度器已启动（每 %s 秒检查）", settings.HEARTBEAT_INTERVAL_SECONDS)
+    if settings.FOCUS_RAW_RETENTION_SCHEDULER:
+        retention_scheduler = AsyncIOScheduler(timezone="UTC")
+
+        async def focus_retention_tick() -> None:
+            async with AsyncSessionLocal() as db:
+                try:
+                    await FocusRawRetentionModule(db).purge_expired(
+                        datetime.now(timezone.utc) - timedelta(days=settings.FOCUS_RAW_RETENTION_DAYS),
+                        settings.FOCUS_RAW_RETENTION_BATCH_SIZE,
+                    )
+                except Exception:
+                    # Exception text can contain parameters; log only a safe code.
+                    logger.error("focus retention: RETENTION_FAILED")
+
+        retention_scheduler.add_job(
+            focus_retention_tick, IntervalTrigger(hours=24), id="focus-raw-retention",
+            max_instances=1, coalesce=True, misfire_grace_time=600,
+        )
+        retention_scheduler.start()
     yield
     if scheduler is not None:
         scheduler.shutdown(wait=False)
+    if retention_scheduler is not None:
+        retention_scheduler.shutdown(wait=False)
     await engine.dispose()
 
 
@@ -130,6 +155,8 @@ app.include_router(tags.router)
 app.include_router(stats.router)
 app.include_router(sync.router)
 app.include_router(ai.router)
+app.include_router(focus.router)
+app.add_exception_handler(FocusError, focus.focus_error_handler)
 
 
 @app.get("/health")

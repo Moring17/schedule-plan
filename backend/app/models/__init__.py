@@ -18,6 +18,10 @@ from app.models.ai import (
     Whisper,
 )
 from app.models.base import TimestampMixin
+from app.models.focus import (  # noqa: F401; register focus tables for Alembic
+    FocusSession, FocusEvent, FocusHrSample, FocusRrSample, FocusSensorGap,
+    FocusHrvWindow, FocusLocalSuggestion, FocusChunkReceipt, FocusRetentionRun,
+)
 from app.models.daily_record import CompletionLog, DailyRecord
 from app.models.plan import Plan, PlanPriority, PlanStatus, plan_tag_cross
 from app.models.reminder import Reminder

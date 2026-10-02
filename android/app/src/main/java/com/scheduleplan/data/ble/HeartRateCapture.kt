@@ -33,7 +33,8 @@ internal class HeartRateCapture(
     private val elapsedMillis: () -> Long,
     private val availability: () -> HeartRateAvailabilityState,
     private val publish: (FocusPhysiologySnapshot) -> Unit,
-    private val onSamplesPersisted: suspend (throughMillis: Long) -> Unit = {}
+    private val onSamplesPersisted: suspend (throughMillis: Long) -> Unit = {},
+    private val sessionEndMillis: suspend () -> Long? = { null }
 ) {
     @Volatile private var stopping = false
 
@@ -46,6 +47,7 @@ internal class HeartRateCapture(
         var lastReceivedAt = lastPersistedAt
         var missingSince = elapsedMillis()
         suspend fun gap(reason: String, at: Long = lastPersistedAt ?: epochMillis()) {
+            if (sessionEndMillis() != null) return
             if (sessionExists() && dao.getOpenGap(sessionId) == null) {
                 dao.insertOpenGap(FocusSensorGapEntity(sessionId = sessionId, startedAt = at,
                     endedAt = null, reason = reason, openMarker = 1))
@@ -54,15 +56,18 @@ internal class HeartRateCapture(
         }
         suspend fun flush() {
             if (batch.isNotEmpty() && sessionExists()) {
-                val accepted = batch.toList()
+                val endedAt = sessionEndMillis()
+                val accepted = batch.filter { endedAt == null || it.receivedAt <= endedAt }
                 // ABORT failures are terminal; never retry a possibly committed batch blindly.
                 batch.clear()
-                dao.insertSamples(accepted)
-                lastPersistedAt = accepted.last().receivedAt
-                onSamplesPersisted(requireNotNull(lastPersistedAt))
-                dao.getOpenGap(sessionId)?.takeIf { it.endedAt == null }?.let { open ->
-                    val firstAfterGap = accepted.firstOrNull { it.receivedAt >= open.startedAt }
-                    if (firstAfterGap != null) dao.closeOpenGap(sessionId, firstAfterGap.receivedAt)
+                if (accepted.isNotEmpty()) {
+                    dao.insertSamples(accepted)
+                    lastPersistedAt = accepted.last().receivedAt
+                    onSamplesPersisted(requireNotNull(lastPersistedAt))
+                    dao.getOpenGap(sessionId)?.takeIf { it.endedAt == null }?.let { open ->
+                        val firstAfterGap = accepted.firstOrNull { it.receivedAt >= open.startedAt }
+                        if (firstAfterGap != null) dao.closeOpenGap(sessionId, firstAfterGap.receivedAt)
+                    }
                 }
             }
             batch.clear()
@@ -173,7 +178,10 @@ internal class HeartRateCapture(
             withContext(NonCancellable) {
                 flush()
                 if (stopping && sessionExists()) dao.getOpenGap(sessionId)?.takeIf { it.endedAt == null }?.let {
-                    dao.closeOpenGap(sessionId, maxOf(it.startedAt, epochMillis()))
+                    val endedAt = sessionEndMillis()
+                    if (endedAt == null) dao.closeOpenGap(sessionId, maxOf(it.startedAt, epochMillis()))
+                    else if (endedAt >= it.startedAt) dao.closeOpenGap(sessionId, endedAt)
+                    Unit
                 }
             }
         }

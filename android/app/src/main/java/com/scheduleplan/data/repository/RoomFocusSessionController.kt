@@ -41,7 +41,9 @@ class RoomFocusSessionController @Inject constructor(
     private val tagDao: TagDao,
     private val pendingSyncDao: PendingSyncDao,
     private val planSyncScheduler: PlanSyncScheduler,
-    private val clock: FocusClock
+    private val clock: FocusClock,
+    private val focusSyncQueue: com.scheduleplan.data.sync.focus.FocusSessionSyncQueue =
+        com.scheduleplan.data.sync.focus.FocusSessionSyncQueue.NONE
 ) : FocusSessionController {
     private val logger = Logger.getLogger(RoomFocusSessionController::class.java.name)
 
@@ -52,11 +54,17 @@ class RoomFocusSessionController @Inject constructor(
         focusSessionDao.observeSession(sessionId).map { it?.toDomain() }
 
     override suspend fun execute(command: FocusCommand): FocusCommandResult = try {
-        when (command) {
+        val result = when (command) {
             is FocusCommand.Start -> start(command)
             FocusCommand.Complete -> complete()
             else -> transition(command)
         }
+        if (result is FocusCommandResult.Success && !result.snapshot.session.isActive) {
+            try { focusSyncQueue.enqueueTerminalSession(result.snapshot.session.id) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { logger.warning("Focus sync queue failed: " + error.javaClass.simpleName) }
+        }
+        result
     } catch (e: CancellationException) {
         throw e
     } catch (e: SQLiteConstraintException) {
@@ -224,6 +232,7 @@ class RoomFocusSessionController @Inject constructor(
         snapshot.events.filter { it.id == 0L }.forEach { event ->
             focusSessionDao.insertEvent(event.toEntity(snapshot.session.id))
         }
+        if (!snapshot.session.isActive) focusSyncQueue.enqueueTerminalSession(snapshot.session.id)
     }
 }
 

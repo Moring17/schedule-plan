@@ -303,6 +303,33 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_14_15 = object : Migration(14, 15) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE `focus_capture_finalizations` (`local_session_id` INTEGER NOT NULL, " +
+                "`state` TEXT NOT NULL, PRIMARY KEY(`local_session_id`), " +
+                "FOREIGN KEY(`local_session_id`) REFERENCES `focus_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            db.execSQL("CREATE TABLE `focus_session_sync_states` (" +
+                "`local_session_id` INTEGER NOT NULL, `client_session_id` TEXT NOT NULL, " +
+                "`client_updated_at` TEXT NOT NULL, `backend_identity` TEXT NOT NULL, `state` TEXT NOT NULL, " +
+                "`codec_version` TEXT NOT NULL, `manifest_body` TEXT, `server_session_id` INTEGER, " +
+                "`remote_status_json` TEXT, `attempt_count` INTEGER NOT NULL, `next_attempt_at` INTEGER NOT NULL, " +
+                "`last_error_code` TEXT, `lease_token` TEXT, `lease_until` INTEGER NOT NULL, " +
+                "`created_at` INTEGER NOT NULL, `updated_at` INTEGER NOT NULL, PRIMARY KEY(`local_session_id`), " +
+                "FOREIGN KEY(`local_session_id`) REFERENCES `focus_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+            db.execSQL("CREATE UNIQUE INDEX `index_focus_session_sync_states_client_session_id` " +
+                "ON `focus_session_sync_states` (`client_session_id`)")
+            db.execSQL("CREATE INDEX `index_focus_session_sync_states_state_next_attempt_at` " +
+                "ON `focus_session_sync_states` (`state`, `next_attempt_at`)")
+            db.execSQL("CREATE TABLE `focus_session_sync_chunks` (" +
+                "`local_session_id` INTEGER NOT NULL, `client_updated_at` TEXT NOT NULL, `data_type` TEXT NOT NULL, " +
+                "`chunk_index` INTEGER NOT NULL, `total_chunks` INTEGER NOT NULL, `record_count` INTEGER NOT NULL, " +
+                "`records_sha256` TEXT NOT NULL, `records_json` TEXT NOT NULL, `body` TEXT NOT NULL, " +
+                "PRIMARY KEY(`local_session_id`, `data_type`, `chunk_index`), " +
+                "FOREIGN KEY(`local_session_id`) REFERENCES `focus_session_sync_states`(`local_session_id`) " +
+                "ON UPDATE NO ACTION ON DELETE CASCADE)")
+        }
+    }
+
     internal val MIGRATIONS: Array<Migration> by lazy {
         arrayOf(
             MIGRATION_1_2,
@@ -317,7 +344,8 @@ object DatabaseModule {
             MIGRATION_10_11,
             MIGRATION_11_12,
             MIGRATION_12_13,
-            MIGRATION_13_14
+            MIGRATION_13_14,
+            MIGRATION_14_15
         )
     }
 }

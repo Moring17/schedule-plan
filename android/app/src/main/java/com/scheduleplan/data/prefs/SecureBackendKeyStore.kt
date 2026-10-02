@@ -16,7 +16,8 @@ import javax.inject.Singleton
 /** 后端共享密钥的加密存储；保持与已安装版本的存储格式兼容。 */
 @Singleton
 class SecureBackendKeyStore @Inject constructor(
-    @ApplicationContext context: Context
+    @ApplicationContext context: Context,
+    private val focusSyncScheduler: com.scheduleplan.data.sync.FocusSyncScheduler
 ) {
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
@@ -41,6 +42,7 @@ class SecureBackendKeyStore @Inject constructor(
             .putString(KEY_IV, cipher.iv.encodeBase64())
             .putString(KEY_CIPHERTEXT, encrypted.encodeBase64())
             .apply()
+        runCatching { focusSyncScheduler.requestOnce(authenticationRecovered = true) }
     }
 
     fun clear() {

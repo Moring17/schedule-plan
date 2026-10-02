@@ -46,6 +46,7 @@ sealed interface FocusBehaviorScoreResult {
 }
 
 object FocusBehaviorScore {
+    const val ALGORITHM_VERSION = "m8d-d1-behavior-v1"
     private const val MIN_EVALUABLE_DURATION_MILLIS = 5 * 60_000L
 
     fun calculate(

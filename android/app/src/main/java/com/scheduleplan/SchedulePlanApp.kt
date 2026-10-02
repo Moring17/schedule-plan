@@ -17,6 +17,9 @@ class SchedulePlanApp : Application(), Configuration.Provider {
     @Inject
     lateinit var syncScheduler: SyncScheduler
 
+    @Inject
+    lateinit var focusSyncScheduler: com.scheduleplan.data.sync.FocusSyncScheduler
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -25,6 +28,7 @@ class SchedulePlanApp : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         syncScheduler.schedulePeriodicSync()
+        focusSyncScheduler.start()
         syncScheduler.schedulePeriodicReminder()
         syncScheduler.runReminderOnce()
         syncScheduler.scheduleDailyPlanReminder()

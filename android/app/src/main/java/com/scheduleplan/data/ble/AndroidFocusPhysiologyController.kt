@@ -36,7 +36,11 @@ class AndroidFocusPhysiologyController @Inject constructor(
     private val sessions: FocusSessionDao,
     private val samples: FocusPhysiologyDao,
     private val windowProcessor: FocusPhysiologyWindowProcessor,
-    private val launcher: CaptureServiceLauncher
+    private val launcher: CaptureServiceLauncher,
+    private val syncReadiness: com.scheduleplan.data.sync.focus.FocusCaptureReadiness =
+        com.scheduleplan.data.sync.focus.FocusCaptureReadiness(),
+    private val focusSyncQueue: com.scheduleplan.data.sync.focus.FocusSessionSyncQueue =
+        com.scheduleplan.data.sync.focus.FocusSessionSyncQueue.NONE
 ) : FocusPhysiologyController {
     private val mutex = Mutex()
     private var owner: Long? = null
@@ -94,12 +98,17 @@ class AndroidFocusPhysiologyController @Inject constructor(
                 else -> return@withLock FocusPhysiologyStartResult.NotConfigured
             }
             owner = sessionId
+            if (!syncReadiness.started(sessionId)) {
+                owner = null
+                return@withLock FocusPhysiologyStartResult.NotConfigured
+            }
             snapshot.value = FocusPhysiologySnapshot(sessionId, FocusPhysiologyState.CONNECTING)
             try {
                 launcher.start(sessionId)
                 FocusPhysiologyStartResult.Started
             } catch (_: RuntimeException) {
                 owner = null
+                syncReadiness.finished(sessionId, success = true)
                 snapshot.value = FocusPhysiologySnapshot(sessionId, FocusPhysiologyState.UNAVAILABLE)
                 FocusPhysiologyStartResult.Failed(FocusPhysiologyFailure.SERVICE_START_REJECTED)
             }
@@ -111,7 +120,7 @@ class AndroidFocusPhysiologyController @Inject constructor(
         preferences.clearCaptureSession(sessionId)
         if (owner == sessionId) {
             capture?.requestStop()
-            if (capture == null) owner = null
+            if (capture == null) { owner = null; syncReadiness.finished(sessionId, success = true) }
         }
         if (owner == null && snapshot.value?.sessionId == sessionId) {
             snapshot.value = FocusPhysiologySnapshot(sessionId, FocusPhysiologyState.NOT_CONFIGURED)
@@ -120,20 +129,33 @@ class AndroidFocusPhysiologyController @Inject constructor(
 
     /** Runs only after the service has entered foreground. One service coroutine owns cleanup. */
     internal suspend fun runSession(sessionId: Long) = coroutineScope {
-        val address = preferences.address() ?: return@coroutineScope
+        val address = preferences.address() ?: run {
+            mutex.withLock {
+                if (owner == sessionId && capture == null) {
+                    owner = null
+                    syncReadiness.finished(sessionId, success = true)
+                }
+            }
+            return@coroutineScope
+        }
         val running = mutex.withLock {
             if (capture != null || (owner != null && owner != sessionId) ||
                 preferences.captureSession.first() != sessionId || sessions.getActiveSession()?.session?.id != sessionId) {
-                if (owner == sessionId && capture == null) owner = null
+                if (owner == sessionId && capture == null) {
+                    owner = null; syncReadiness.finished(sessionId, success = true)
+                }
                 return@withLock null
             }
+            // Service recreation must restore both the persisted and in-process preparation guard.
+            if (!syncReadiness.started(sessionId)) return@withLock null
             owner = sessionId
             HeartRateCapture(samples, GattHeartRateTransport { AndroidHeartRateGattDriver(context) },
                 { sessions.getSession(sessionId) != null },
                 { preferences.nextGeneration(samples.maxConnectionGeneration(sessionId)) },
                 System::currentTimeMillis, SystemClock::elapsedRealtime, { availability.current() },
                 { snapshot.value = it },
-                { throughMillis -> windowProcessor.processDueWindows(sessionId, throughMillis) }
+                { throughMillis -> windowProcessor.processDueWindows(sessionId, throughMillis) },
+                { sessions.getSession(sessionId)?.session?.endedAt }
             ).also { capture = it }
         } ?: return@coroutineScope
         val watcher = launch {
@@ -162,11 +184,13 @@ class AndroidFocusPhysiologyController @Inject constructor(
                 mutex.withLock {
                     if (capture === running) {
                         capture = null; owner = null
+                        syncReadiness.finished(sessionId, success = !failed)
                         if (!failed && preferences.captureSession.first() != sessionId) {
                             snapshot.value = FocusPhysiologySnapshot(sessionId, FocusPhysiologyState.NOT_CONFIGURED)
                         }
                     }
                 }
+                runCatching { focusSyncQueue.enqueueTerminalSession(sessionId) }
             }
         }
     }
@@ -174,6 +198,7 @@ class AndroidFocusPhysiologyController @Inject constructor(
     internal suspend fun serviceFailed(sessionId: Long) = mutex.withLock {
         if (owner == sessionId && capture == null) {
             owner = null
+            syncReadiness.finished(sessionId, success = false)
             snapshot.value = FocusPhysiologySnapshot(sessionId, FocusPhysiologyState.UNAVAILABLE)
         }
     }

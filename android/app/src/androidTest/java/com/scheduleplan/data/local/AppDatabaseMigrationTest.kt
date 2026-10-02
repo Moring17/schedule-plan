@@ -25,23 +25,23 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesVersion1To14AndPreservesPlanData() {
-        migrateAndAssert("migration-1-14.db", 1)
+    fun migratesVersion1To15AndPreservesPlanData() {
+        migrateAndAssert("migration-1-15.db", 1)
     }
 
     @Test
-    fun migratesVersion10To14AndPreservesPlanData() {
-        migrateAndAssert("migration-10-14.db", 10)
+    fun migratesVersion10To15AndPreservesPlanData() {
+        migrateAndAssert("migration-10-15.db", 10)
     }
 
     @Test
-    fun migratesVersion11To14AndPreservesPlanData() {
-        migrateAndAssert("migration-11-14.db", 11)
+    fun migratesVersion11To15AndPreservesPlanData() {
+        migrateAndAssert("migration-11-15.db", 11)
     }
 
     @Test
-    fun migratesRealVersion12SchemaTo14WithoutLosingExistingRows() {
-        val name = "migration-12-14.db"
+    fun migratesRealVersion12SchemaTo15WithoutLosingExistingRows() {
+        val name = "migration-12-15.db"
         createDatabaseFromExport(name, 12).use { helper ->
             val legacy = helper.writableDatabase
             legacy.execSQL(
@@ -111,8 +111,8 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersion13SchemaTo14AndKeepsExistingWindow() {
-        val name = "migration-13-14.db"
+    fun migratesRealVersion13SchemaTo15AndKeepsExistingWindow() {
+        val name = "migration-13-15.db"
         createDatabaseFromExport(name, 13).use { helper ->
             val legacy = helper.writableDatabase
             legacy.execSQL(
@@ -154,6 +154,35 @@ class AppDatabaseMigrationTest {
         } finally {
             database.close()
         }
+    }
+
+    @Test
+    fun migratesRealVersion14To15WithoutEnqueuingHistoricalSession() {
+        val name = "migration-14-15.db"
+        createDatabaseFromExport(name, 14).use { helper ->
+            helper.writableDatabase.execSQL(
+                "INSERT INTO focus_sessions (id, plan_title_snapshot, main_tag_name_snapshot, " +
+                    "target_duration_sec, started_at, ended_at, status, result, created_at, updated_at) " +
+                    "VALUES (1, 'historical focus', 'Study', 1500, 1000, 1501000, " +
+                    "'COMPLETED', 'COMPLETED', 1000, 1501000)"
+            )
+        }
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*DatabaseModule.MIGRATIONS).allowMainThreadQueries().build()
+        try {
+            val migrated = database.openHelper.writableDatabase
+            assertEquals(15, migrated.version)
+            migrated.query("SELECT plan_title_snapshot, updated_at FROM focus_sessions WHERE id = 1").use {
+                assertEquals(true, it.moveToFirst())
+                assertEquals("historical focus", it.getString(0))
+                assertEquals(1501000L, it.getLong(1))
+            }
+            listOf("focus_session_sync_states", "focus_session_sync_chunks", "focus_capture_finalizations").forEach { table ->
+                migrated.query("SELECT COUNT(*) FROM $table").use {
+                    it.moveToFirst(); assertEquals(0, it.getInt(0))
+                }
+            }
+        } finally { database.close() }
     }
 
     private fun createDatabaseFromExport(

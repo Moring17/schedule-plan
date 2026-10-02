@@ -32,6 +32,8 @@ val reviewBackendEnabled = providers.gradleProperty("reviewBackendEnabled")
     .orNull
     ?.toBooleanStrictOrNull()
     ?: false
+val focusSyncEnabled = providers.gradleProperty("focusSyncEnabled").orNull?.toBooleanStrict() ?: false
+val focusRawSyncEnabled = providers.gradleProperty("focusRawSyncEnabled").orNull?.toBooleanStrict() ?: false
 
 plugins {
     id("com.android.application")
@@ -54,6 +56,8 @@ android {
         // 后端地址：显式 -PapiBaseUrl 优先，其次 local.properties（不入库），最后回退模拟器宿主机
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
         buildConfigField("boolean", "BACKEND_ENABLED", "true")
+        buildConfigField("boolean", "FOCUS_SYNC_ENABLED", focusSyncEnabled.toString())
+        buildConfigField("boolean", "FOCUS_RAW_SYNC_ENABLED", focusRawSyncEnabled.toString())
         buildConfigField("boolean", "REVIEW_BUILD", "false")
         buildConfigField("String", "DEFAULT_USER_REFERENCE", "\"他\"")
         buildConfigField("String", "DEFAULT_AI_NAME", "\"小棠\"")
@@ -86,6 +90,7 @@ android {
     }
 
     testBuildType = "review"
+
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -1,0 +1,251 @@
+[
+  {
+    "contractVersion": "focus-session-sync.v1",
+    "clientSessionId": "018f0000-0000-7000-8000-000000000001",
+    "clientUpdatedAt": "2026-09-30T02:25:00.000Z",
+    "analysisVersions": {
+      "behavior": "m8d-d1-behavior-v1",
+      "hrv": "m8d-d1-v1",
+      "trend": "m8d-d1-load-v1"
+    },
+    "session": {
+      "planServerId": 68,
+      "planTitleSnapshot": "合成专注样例",
+      "mainTagServerId": 3,
+      "mainTagNameSnapshot": "学习",
+      "plannedStartAt": "2026-09-30T02:00:00.000Z",
+      "targetDurationMillis": 1500000,
+      "startedAt": "2026-09-30T02:00:00.000Z",
+      "endedAt": "2026-09-30T02:25:00.000Z",
+      "status": "COMPLETED",
+      "result": "COMPLETED",
+      "createdAt": "2026-09-30T01:59:58.000Z",
+      "updatedAt": "2026-09-30T02:25:00.000Z"
+    },
+    "behavior": {
+      "scoreStatus": "SCORED",
+      "totalDurationMillis": 1500000,
+      "evaluableDurationMillis": 1500000,
+      "effectiveDurationMillis": 1500000,
+      "longestContinuousDurationMillis": 1500000,
+      "abnormalExitDurationMillis": 0,
+      "abnormalExitCount": 0,
+      "targetAchievementRate": 1,
+      "startDeviationMillis": 0,
+      "sessionResult": "COMPLETED",
+      "effectiveRateScore": 100,
+      "continuityScore": 100,
+      "distractionControlScore": 100,
+      "totalScore": 100
+    },
+    "physiologySummary": {
+      "capability": "NONE",
+      "unavailableReasons": [
+        "NO_SENSOR_SAMPLES"
+      ],
+      "latestQuality": null,
+      "latestQualityReasons": [],
+      "latestMeanHeartRateBpm": null,
+      "latestRmssdMillis": null,
+      "latestSdnnMillis": null,
+      "latestLoadScore": null,
+      "latestTrend": null,
+      "baselineAvailable": false
+    },
+    "expectedRecords": {
+      "events": 2,
+      "sensorPackets": 0,
+      "sensorGaps": 0,
+      "hrvWindows": 0,
+      "localSuggestions": 0
+    }
+  },
+  {
+    "contractVersion": "focus-session-sync.v1",
+    "clientSessionId": "018f0000-0000-7000-8000-000000000002",
+    "clientUpdatedAt": "2026-09-30T03:25:00.000Z",
+    "analysisVersions": {
+      "behavior": "m8d-d1-behavior-v1",
+      "hrv": "m8d-d1-v1",
+      "trend": "m8d-d1-load-v1"
+    },
+    "session": {
+      "planServerId": null,
+      "planTitleSnapshot": "无关联计划的合成样例",
+      "mainTagServerId": null,
+      "mainTagNameSnapshot": "",
+      "plannedStartAt": null,
+      "targetDurationMillis": 1500000,
+      "startedAt": "2026-09-30T03:00:00.000Z",
+      "endedAt": "2026-09-30T03:25:00.000Z",
+      "status": "COMPLETED",
+      "result": "COMPLETED",
+      "createdAt": "2026-09-30T02:59:58.000Z",
+      "updatedAt": "2026-09-30T03:25:00.000Z"
+    },
+    "behavior": {
+      "scoreStatus": "SCORED",
+      "totalDurationMillis": 1500000,
+      "evaluableDurationMillis": 1500000,
+      "effectiveDurationMillis": 1440000,
+      "longestContinuousDurationMillis": 900000,
+      "abnormalExitDurationMillis": 60000,
+      "abnormalExitCount": 1,
+      "targetAchievementRate": 0.96,
+      "startDeviationMillis": null,
+      "sessionResult": "COMPLETED",
+      "effectiveRateScore": 96,
+      "continuityScore": 62.5,
+      "distractionControlScore": 86,
+      "totalScore": 82.95
+    },
+    "physiologySummary": {
+      "capability": "BPM_ONLY",
+      "unavailableReasons": [
+        "NO_DEVICE_RR"
+      ],
+      "latestQuality": "INSUFFICIENT",
+      "latestQualityReasons": [
+        "COVERAGE_TOO_LOW",
+        "NO_RR",
+        "TOO_FEW_VALID_RR"
+      ],
+      "latestMeanHeartRateBpm": 76,
+      "latestRmssdMillis": null,
+      "latestSdnnMillis": null,
+      "latestLoadScore": null,
+      "latestTrend": "WARMING_UP",
+      "baselineAvailable": false
+    },
+    "expectedRecords": {
+      "events": 3,
+      "sensorPackets": 1,
+      "sensorGaps": 0,
+      "hrvWindows": 1,
+      "localSuggestions": 0
+    }
+  },
+  {
+    "contractVersion": "focus-session-sync.v1",
+    "clientSessionId": "018f0000-0000-7000-8000-000000000003",
+    "clientUpdatedAt": "2026-09-30T04:25:00.000Z",
+    "analysisVersions": {
+      "behavior": "m8d-d1-behavior-v1",
+      "hrv": "m8d-d1-v1",
+      "trend": "m8d-d1-load-v1"
+    },
+    "session": {
+      "planServerId": 69,
+      "planTitleSnapshot": "RR 有效合成样例",
+      "mainTagServerId": 3,
+      "mainTagNameSnapshot": "学习",
+      "plannedStartAt": "2026-09-30T04:00:00.000Z",
+      "targetDurationMillis": 1500000,
+      "startedAt": "2026-09-30T04:00:00.000Z",
+      "endedAt": "2026-09-30T04:25:00.000Z",
+      "status": "COMPLETED",
+      "result": "COMPLETED",
+      "createdAt": "2026-09-30T03:59:58.000Z",
+      "updatedAt": "2026-09-30T04:25:00.000Z"
+    },
+    "behavior": {
+      "scoreStatus": "SCORED",
+      "totalDurationMillis": 1500000,
+      "evaluableDurationMillis": 1500000,
+      "effectiveDurationMillis": 1500000,
+      "longestContinuousDurationMillis": 1500000,
+      "abnormalExitDurationMillis": 0,
+      "abnormalExitCount": 0,
+      "targetAchievementRate": 1,
+      "startDeviationMillis": 0,
+      "sessionResult": "COMPLETED",
+      "effectiveRateScore": 100,
+      "continuityScore": 100,
+      "distractionControlScore": 100,
+      "totalScore": 100
+    },
+    "physiologySummary": {
+      "capability": "RR_VALID",
+      "unavailableReasons": [],
+      "latestQuality": "SUFFICIENT",
+      "latestQualityReasons": [],
+      "latestMeanHeartRateBpm": 76,
+      "latestRmssdMillis": 28.1,
+      "latestSdnnMillis": 31.2,
+      "latestLoadScore": 25,
+      "latestTrend": "BASELINE_RANGE",
+      "baselineAvailable": true
+    },
+    "expectedRecords": {
+      "events": 2,
+      "sensorPackets": 1,
+      "sensorGaps": 0,
+      "hrvWindows": 4,
+      "localSuggestions": 0
+    }
+  },
+  {
+    "contractVersion": "focus-session-sync.v1",
+    "clientSessionId": "018f0000-0000-7000-8000-000000000004",
+    "clientUpdatedAt": "2026-09-30T05:04:00.000Z",
+    "analysisVersions": {
+      "behavior": "m8d-d1-behavior-v1",
+      "hrv": "m8d-d1-v1",
+      "trend": "m8d-d1-load-v1"
+    },
+    "session": {
+      "planServerId": 70,
+      "planTitleSnapshot": "RR 不足合成样例",
+      "mainTagServerId": 4,
+      "mainTagNameSnapshot": "阅读",
+      "plannedStartAt": "2026-09-30T05:00:00.000Z",
+      "targetDurationMillis": 1500000,
+      "startedAt": "2026-09-30T05:00:00.000Z",
+      "endedAt": "2026-09-30T05:04:00.000Z",
+      "status": "ENDED",
+      "result": "ENDED_EARLY",
+      "createdAt": "2026-09-30T04:59:58.000Z",
+      "updatedAt": "2026-09-30T05:04:00.000Z"
+    },
+    "behavior": {
+      "scoreStatus": "INSUFFICIENT_DURATION",
+      "totalDurationMillis": 240000,
+      "evaluableDurationMillis": 240000,
+      "effectiveDurationMillis": 240000,
+      "longestContinuousDurationMillis": 240000,
+      "abnormalExitDurationMillis": 0,
+      "abnormalExitCount": 0,
+      "targetAchievementRate": 0.16,
+      "startDeviationMillis": 0,
+      "sessionResult": "ENDED_EARLY",
+      "effectiveRateScore": null,
+      "continuityScore": null,
+      "distractionControlScore": null,
+      "totalScore": null
+    },
+    "physiologySummary": {
+      "capability": "RR_INSUFFICIENT",
+      "unavailableReasons": [
+        "NO_SUFFICIENT_HRV_WINDOW"
+      ],
+      "latestQuality": "INSUFFICIENT",
+      "latestQualityReasons": [
+        "COVERAGE_TOO_LOW",
+        "TOO_FEW_VALID_RR"
+      ],
+      "latestMeanHeartRateBpm": 76,
+      "latestRmssdMillis": null,
+      "latestSdnnMillis": null,
+      "latestLoadScore": null,
+      "latestTrend": "WARMING_UP",
+      "baselineAvailable": false
+    },
+    "expectedRecords": {
+      "events": 2,
+      "sensorPackets": 1,
+      "sensorGaps": 0,
+      "hrvWindows": 1,
+      "localSuggestions": 0
+    }
+  }
+]

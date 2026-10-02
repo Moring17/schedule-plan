@@ -22,6 +22,30 @@ import org.mockito.ArgumentMatchers.anyLong
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class HeartRateCaptureTest {
+    @Test fun terminalFlushExcludesPacketsAfterTheActualSessionEnd() = runTest {
+        val dao = mock(FocusPhysiologyDao::class.java)
+        `when`(dao.observeLatestSample(7)).thenReturn(flowOf(null))
+        val saved = mutableListOf<FocusSensorSampleEntity>()
+        doAnswer { saved += it.getArgument<List<FocusSensorSampleEntity>>(0); null }
+            .`when`(dao).insertSamples(anyList())
+        val packets = Channel<HeartRateTransportEvent>(Channel.UNLIMITED)
+        val transport = object : HeartRateTransport {
+            override fun connect(address: String) = flow { for (packet in packets) emit(packet) }
+            override fun disconnect() { packets.close() }
+        }
+        var endedAt: Long? = null
+        val capture = HeartRateCapture(dao, transport, { true }, { 1L }, { 2000L },
+            { testScheduler.currentTime }, { HeartRateAvailabilityState.READY }, {},
+            sessionEndMillis = { endedAt })
+        val job = launch { capture.run(7, "device", false) }
+        runCurrent()
+        packets.send(HeartRateTransportEvent.Measurement(byteArrayOf(0, 72), 2002))
+        packets.send(HeartRateTransportEvent.Measurement(byteArrayOf(0, 73), 2011))
+        runCurrent()
+        endedAt = 2010
+        capture.requestStop(); runCurrent(); job.join()
+        assertEquals(listOf(2002L), saved.map { it.receivedAt })
+    }
     @Test fun initialGapClosesOnlyWhenAValidMeasurementHasBeenPersisted() = runTest {
         val dao = mock(FocusPhysiologyDao::class.java)
         `when`(dao.observeLatestSample(7)).thenReturn(flowOf(null))

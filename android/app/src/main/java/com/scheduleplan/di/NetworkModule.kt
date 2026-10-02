@@ -77,4 +77,14 @@ object NetworkModule {
     @Singleton
     fun provideAiApiService(retrofit: Retrofit): AiApiService =
         retrofit.create(AiApiService::class.java)
+
+    @Provides
+    @Singleton
+    fun provideFocusApiService(retrofit: Retrofit, client: OkHttpClient): com.scheduleplan.data.remote.FocusApiService {
+        val focusClient = client.newBuilder().apply {
+            interceptors().removeAll { it is HttpLoggingInterceptor }
+        }.followRedirects(false).followSslRedirects(false).build()
+        return retrofit.newBuilder().client(focusClient).build()
+            .create(com.scheduleplan.data.remote.FocusApiService::class.java)
+    }
 }

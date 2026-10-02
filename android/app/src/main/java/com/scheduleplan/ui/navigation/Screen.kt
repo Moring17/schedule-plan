@@ -30,4 +30,7 @@ sealed class Screen(val route: String) {
     data object FocusRun : Screen("focus_run/{sessionId}") {
         fun createRoute(sessionId: Long) = "focus_run/$sessionId"
     }
+    data object FocusReview : Screen("focus_review/{sessionId}") {
+        fun createRoute(sessionId: Long) = "focus_review/$sessionId"
+    }
 }

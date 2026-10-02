@@ -18,8 +18,9 @@ from app.ai.providers import get_active_provider
 from app.ai.session_lock import session_guard
 from app.ai.summary import maybe_summarize
 from app.ai.tools import TOOL_SPECS, execute_tool
-from app.mcp.focus_contract import FOCUS_TOOL_SPEC
+from app.mcp.focus_contract import FOCUS_TOOL_SPEC, TOOL_NAME
 from app.services.focus_ingestion import OwnerContext
+from app.schemas.ai import FocusReviewContext
 
 SESSION_ID = "home"
 MAX_HISTORY = 15
@@ -87,10 +88,12 @@ async def run_chat(
     health_summary: str | None = None,
     *,
     focus_owner: OwnerContext | None = None,
+    focus_context: FocusReviewContext | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """串行执行同一会话的一轮在线对话。"""
     async with session_guard(session_id):
-        async for event in _run_chat_locked(db, user_text, session_id, health_summary, focus_owner=focus_owner):
+        async for event in _run_chat_locked(db, user_text, session_id, health_summary,
+                                            focus_owner=focus_owner, focus_context=focus_context):
             yield event
 
 
@@ -101,6 +104,7 @@ async def _run_chat_locked(
     health_summary: str | None = None,
     *,
     focus_owner: OwnerContext | None = None,
+    focus_context: FocusReviewContext | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """执行一轮对话，产出 SSE 事件流。
 
@@ -115,6 +119,14 @@ async def _run_chat_locked(
         system_prompt = await build_system_prompt(
             db, session_id, query=user_text, health_summary=health_summary
         )
+        if focus_context is not None:
+            system_prompt += (
+                f"\n\n【本次专注复盘】server_session_id={focus_context.server_session_id}。"
+                "只复盘这一会话，必须先调用 get_focus_session_summary 读取事实；不得修改计划、标签或其他数据。"
+                "只引用工具实际返回的数值、质量、原因和来源，未知/null 不等于零。"
+                "没有设备 RR 或质量不足时不得生成 HRV、压力或医疗结论；计划结果未知时不得推断完成。"
+                "工具不可用或身份不匹配时明确说明，继续普通对话但不得猜测专注事实。"
+            )
         # 先查历史、再落库、再 append：user 消息先落库的话，_history_messages(limit=15)
         # 会把刚落的当前消息查进来，再 append 一次 → 当前消息在上下文出现两次，
         # AI 每轮都以为"你发了两遍"（DB 清理重复后仍复现，4.42 隐性根因）。
@@ -127,6 +139,14 @@ async def _run_chat_locked(
 
         client = LLMClient(await get_active_provider(db))
         tools = TOOL_SPECS + ([FOCUS_TOOL_SPEC] if get_settings().FOCUS_MCP_ENABLED and focus_owner else [])
+        if focus_context is not None:
+            tools = [FOCUS_TOOL_SPEC] if get_settings().FOCUS_MCP_ENABLED and focus_owner else []
+            if not tools:
+                code = "TOOL_NOT_ALLOWED" if not get_settings().FOCUS_MCP_ENABLED else "AUTH_REQUIRED"
+                notice = f"专注数据暂不可用（{code}），可继续普通对话；请勿推断缺失数据。"
+                yield _sse_event("tool_result", {"name": TOOL_NAME, "ok": False, "summary": notice})
+                messages[0]["content"] += "\n" + notice
+        focus_result_seen = focus_context is None or not tools
         max_rounds = get_settings().AI_MAX_TOOL_ROUNDS
         final_content = ""
         final_thinking = ""
@@ -191,7 +211,10 @@ async def _run_chat_locked(
                 except json.JSONDecodeError:
                     args = {}
                 yield _sse_event("tool", {"name": c["name"], "input": args})
-                result = await execute_tool(db, c["name"], args, focus_owner=focus_owner)
+                result = await execute_tool(db, c["name"], args, focus_owner=focus_owner,
+                                            focus_context=focus_context)
+                if c["name"] == TOOL_NAME:
+                    focus_result_seen = True
                 ok = bool(result.get("ok"))
                 summary = result.get("message") or ("" if ok else result.get("error", "失败"))
                 yield _sse_event(
@@ -207,6 +230,10 @@ async def _run_chat_locked(
                 )
             # 下一轮继续生成
             continue
+
+        if not focus_result_seen:
+            yield _sse_event("tool_result", {"name": TOOL_NAME, "ok": False,
+                "summary": "模型未读取本次专注摘要；以下回复未验证专注事实，请勿据此推断分数或生理状态。"})
 
         if not final_content and not final_thinking:
             yield _sse_event("error", {"message": "AI 没有返回内容"})

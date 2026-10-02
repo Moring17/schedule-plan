@@ -14,8 +14,42 @@ import okio.buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.google.gson.JsonParser
+import com.scheduleplan.data.focus.FocusReviewContext
+import okio.Buffer
+import okhttp3.ResponseBody.Companion.toResponseBody
 
 class AiChatClientTest {
+
+    @Test
+    fun `review sends only sync identity and preserves degradation before done`() = runBlocking {
+        var requestJson = ""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requestJson = Buffer().also { chain.request().body!!.writeTo(it) }.readUtf8()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(("event: tool_result\n" +
+                    "data: {\"name\":\"get_focus_session_summary\",\"ok\":false,\"summary\":\"专注数据暂不可用（MCP_TIMEOUT）\"}\n\n" +
+                    "event: delta\ndata: {\"text\":\"可以继续普通对话\"}\n\n" +
+                    "event: done\ndata: {\"message_id\":43}\n\n")
+                    .toResponseBody("text/event-stream".toMediaType())).build()
+        }.build()
+        val context = FocusReviewContext(901, "00000000-0000-4000-8000-000000000001",
+            "2026-10-02T00:00:00.000Z")
+        val events = withTimeout(2_000) {
+            AiChatClient(client).streamChat("home", "复盘", focusContext = context).toList()
+        }
+        val body = JsonParser.parseString(requestJson).asJsonObject
+        assertEquals(setOf("session_id", "message", "focus_context"), body.keySet())
+        val selected = body["focus_context"].asJsonObject
+        assertEquals(setOf("server_session_id", "client_session_id", "client_updated_at"), selected.keySet())
+        assertEquals(901L, selected["server_session_id"].asLong)
+        assertEquals(context.clientSessionId, selected["client_session_id"].asString)
+        assertEquals(context.clientUpdatedAt, selected["client_updated_at"].asString)
+        assertEquals(AiEvent.ToolResult("get_focus_session_summary", false,
+            "专注数据暂不可用（MCP_TIMEOUT）"), events[0])
+        assertEquals(AiEvent.Delta("可以继续普通对话"), events[1])
+        assertEquals(AiEvent.Done(43), events[2])
+    }
 
     @Test
     fun `done terminates stream before later server events`() = runBlocking {

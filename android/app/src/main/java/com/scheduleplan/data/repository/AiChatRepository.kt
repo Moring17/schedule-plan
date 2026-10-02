@@ -2,6 +2,7 @@ package com.scheduleplan.data.repository
 
 import androidx.room.withTransaction
 import com.scheduleplan.BuildConfig
+import com.scheduleplan.data.focus.FocusReviewContext
 import com.scheduleplan.data.ai.MessageTimeStamp
 import com.scheduleplan.data.health.HealthContextBuilder
 import com.scheduleplan.data.local.AppDatabase
@@ -132,8 +133,11 @@ class AiChatRepository @Inject constructor(
         aiMessageDao.trim()
     }
 
-    fun sendMessage(sessionId: String = SESSION_ID, message: String): Flow<AiEvent> = flow {
-        emitAll(aiChatClient.streamChat(sessionId, message, healthContextBuilder.build()))
+    fun sendMessage(sessionId: String = SESSION_ID, message: String,
+        focusContext: FocusReviewContext? = null): Flow<AiEvent> = flow {
+        // A selected review uses authenticated backend facts, not unrelated local health data.
+        val health = if (focusContext == null) healthContextBuilder.build() else null
+        emitAll(aiChatClient.streamChat(sessionId, message, health, focusContext))
     }
 
     /** 离线直连：本地历史 + 瘦身 system prompt，直接调 DeepSeek。 */

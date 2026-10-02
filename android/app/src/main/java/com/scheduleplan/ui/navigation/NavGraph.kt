@@ -21,6 +21,7 @@ import com.scheduleplan.ui.screens.health.HealthTrendScreen
 import com.scheduleplan.ui.screens.health.HealthSyncScreen
 import com.scheduleplan.ui.screens.focus.FocusConfigScreen
 import com.scheduleplan.ui.screens.focus.FocusRunScreen
+import com.scheduleplan.ui.screens.partner.FocusReviewScreen
 import com.scheduleplan.ui.screens.memories.MemoriesScreen
 import com.scheduleplan.ui.screens.people.PeopleScreen
 import com.scheduleplan.ui.screens.model.ModelSettingsScreen
@@ -187,8 +188,17 @@ fun NavGraph(
         ) {
             FocusRunScreen(
                 protectionController = focusProtectionController,
-                onExit = navController::popBackStackSafely
+                onExit = navController::popBackStackSafely,
+                onReviewSession = { navController.navigateOnce(Screen.FocusReview.createRoute(it)) }
             )
+        }
+
+        composable(
+            route = Screen.FocusReview.route,
+            arguments = listOf(navArgument("sessionId") { type = NavType.LongType })
+        ) { entry ->
+            FocusReviewScreen(requireNotNull(entry.arguments?.getLong("sessionId")),
+                onBack = navController::popBackStackSafely)
         }
 
         composable(

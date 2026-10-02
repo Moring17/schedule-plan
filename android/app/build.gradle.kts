@@ -134,6 +134,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+    // E6 synthetic Compose acceptance host; review is a local verification build type.
+    "reviewImplementation"("androidx.compose.ui:ui-test-manifest")
 
     // Foundation
     implementation("androidx.core:core-ktx:1.13.1")

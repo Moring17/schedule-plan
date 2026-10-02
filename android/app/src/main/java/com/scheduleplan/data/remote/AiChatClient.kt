@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.scheduleplan.BuildConfig
+import com.scheduleplan.data.focus.FocusReviewContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.channels.trySendBlocking
 import kotlinx.coroutines.flow.Flow
@@ -42,13 +43,15 @@ class AiChatClient @Inject constructor(
         .readTimeout(180, TimeUnit.SECONDS)
         .build()
 
-    fun streamChat(sessionId: String, message: String, healthSummary: String? = null): Flow<AiEvent> = callbackFlow {
+    fun streamChat(sessionId: String, message: String, healthSummary: String? = null,
+        focusContext: FocusReviewContext? = null): Flow<AiEvent> = callbackFlow {
         val body = gson
             .toJson(
                 buildMap {
                     put("session_id", sessionId)
                     put("message", message)
                     healthSummary?.takeIf { it.isNotBlank() }?.let { put("health_summary", it) }
+                    focusContext?.let { put("focus_context", it) }
                 }
             )
             .toRequestBody("application/json".toMediaType())

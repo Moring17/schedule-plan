@@ -2,6 +2,8 @@ package com.scheduleplan.ui.screens.partner
 
 import androidx.lifecycle.viewModelScope
 import com.scheduleplan.data.ai.OfflinePromptBuilder
+import com.scheduleplan.data.focus.FocusReviewContextProvider
+import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.prefs.AiDirectPreferences
 import com.scheduleplan.data.prefs.AiDirectSettings
 import com.scheduleplan.data.prefs.AiRouteMode
@@ -65,7 +67,8 @@ class ChatViewModelTest {
             aiFeaturesRepository,
             directPreferences,
             themePreferences,
-            promptBuilder
+            promptBuilder,
+            FocusReviewContextProvider(mock(AppDatabase::class.java))
         )
         runCurrent()
 

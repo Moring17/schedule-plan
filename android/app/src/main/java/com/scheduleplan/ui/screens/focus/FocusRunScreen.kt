@@ -63,6 +63,7 @@ import kotlinx.coroutines.delay
 fun FocusRunScreen(
     protectionController: FocusProtectionController,
     onExit: () -> Unit,
+    onReviewSession: (Long) -> Unit,
     viewModel: FocusRunViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -191,6 +192,10 @@ fun FocusRunScreen(
                 onRequestComplete = viewModel::requestComplete,
                 onRequestEnd = viewModel::requestEnd,
                 onExit = releaseAndExit,
+                onReview = {
+                    protectionController.release()
+                    onReviewSession(session.id)
+                },
                 modifier = Modifier.padding(padding)
             )
         }
@@ -294,6 +299,7 @@ private fun FocusRunContent(
     onRequestComplete: () -> Unit,
     onRequestEnd: () -> Unit,
     onExit: () -> Unit,
+    onReview: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val session = requireNotNull(uiState.snapshot?.session)
@@ -439,11 +445,9 @@ private fun FocusRunContent(
                 ) { Text("继续") }
             }
             FocusSessionStatus.COMPLETED,
-            FocusSessionStatus.ENDED -> Button(
-                onClick = onExit,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("返回")
+            FocusSessionStatus.ENDED -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onReview, modifier = Modifier.fillMaxWidth()) { Text("复盘本次专注") }
+                OutlinedButton(onClick = onExit, modifier = Modifier.fillMaxWidth()) { Text("返回") }
             }
         }
     }

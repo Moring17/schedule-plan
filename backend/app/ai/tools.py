@@ -22,6 +22,7 @@ from app.config import get_settings
 from app.mcp.focus_client import FocusAnalysisClient
 from app.mcp.focus_contract import TOOL_NAME, failure
 from app.services.focus_ingestion import OwnerContext
+from app.schemas.ai import FocusReviewContext
 
 
 def _ok(**kwargs: Any) -> dict[str, Any]:
@@ -226,8 +227,12 @@ TOOL_SPECS: list[dict[str, Any]] = [
 
 
 async def execute_tool(db: AsyncSession, name: str, args: dict[str, Any], *,
-                       focus_owner: OwnerContext | None = None) -> dict[str, Any]:
+                       focus_owner: OwnerContext | None = None,
+                       focus_context: FocusReviewContext | None = None) -> dict[str, Any]:
     """按名称执行工具，返回给模型的结果（dict，最终会序列化为 JSON）。"""
+    if focus_context is not None and name != TOOL_NAME:
+        return {**failure("TOOL_NOT_ALLOWED").model_dump(mode="json", by_alias=True),
+                "message": "专注复盘只允许读取选定会话，不能修改计划、标签或调用其他工具。"}
     if name == TOOL_NAME:
         if not get_settings().FOCUS_MCP_ENABLED:
             result = failure("TOOL_NOT_ALLOWED")
@@ -235,8 +240,15 @@ async def execute_tool(db: AsyncSession, name: str, args: dict[str, Any], *,
             result = failure("AUTH_REQUIRED")
         elif not isinstance(args, dict) or set(args) != {"session_id"}:
             result = failure("INVALID_FIELD")
+        elif focus_context is not None and args["session_id"] != focus_context.server_session_id:
+            result = failure("INVALID_FIELD")
         else:
             result = await FocusAnalysisClient().get_focus_session_summary(focus_owner, args["session_id"])
+            if result.ok and focus_context is not None and (
+                result.summary.client_session_id != focus_context.client_session_id
+                or result.summary.client_updated_at != focus_context.client_updated_at
+            ):
+                result = failure("INVALID_RESPONSE")
         data = result.model_dump(mode="json", by_alias=True)
         data["message"] = ("专注摘要已读取" if result.ok else
                            f"专注数据暂不可用（{result.error_code}），可继续普通对话；请勿推断缺失数据。")

@@ -50,10 +50,31 @@ import kotlinx.coroutines.isActive
 
 @Composable
 fun ChatScreen(
-    viewModel: ChatViewModel = hiltViewModel()
+    viewModel: ChatViewModel = hiltViewModel(),
+    reviewLocalSessionId: Long? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
+    LaunchedEffect(reviewLocalSessionId) {
+        reviewLocalSessionId?.let(viewModel::selectFocusReview)
+    }
+    // Keep the existing recovery loop outside the synthetic/testable UI content.
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            delay(15_000)
+            if (viewModel.backendHealthy()) viewModel.recoverConnection()
+        }
+    }
+    ChatContent(state, themeSettings, viewModel::onInputChange, viewModel::send)
+}
+
+@Composable
+fun ChatContent(
+    state: ChatUiState,
+    themeSettings: ThemeSettings,
+    onInputChange: (String) -> Unit,
+    onSend: () -> Unit
+) {
     val listState = rememberLazyListState()
 
     // 发送后无条件跳到底部（瞬时 scrollToItem，不用动画——多次动画滚动会互斥失败导致列表卡在原位）
@@ -91,17 +112,6 @@ fun ChatScreen(
         val nearBottom = lastVisible == -1 || lastVisible >= total - 3
         if (nearBottom) {
             listState.scrollToItem(total - 1)
-        }
-    }
-
-    // 断线自恢复 + 冻结自愈：每 15 秒探测一次后端；后端在线且页面可见时顺手重拉历史，
-    // 让「进程被系统冻结期间错过的回复」在下个周期自动补上，无需重启 App
-    LaunchedEffect(Unit) {
-        while (isActive) {
-            delay(15_000)
-            if (viewModel.backendHealthy()) {
-                viewModel.recoverConnection()
-            }
         }
     }
 
@@ -154,17 +164,28 @@ fun ChatScreen(
                 item(key = "error") {
                     ErrorBanner(
                         message = state.error ?: "连接失败",
-                        onRetry = { viewModel.send() }
+                        onRetry = onSend
                     )
                 }
             }
         }
 
+        state.focusReview?.let { review ->
+            Text(review.message, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
+        }
+        state.focusToolNotice?.let { notice ->
+            Text(notice, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
+        }
         InputBar(
             text = state.input,
             enabled = state.connection != ChatConnection.STREAMING,
-            onChange = viewModel::onInputChange,
-            onSend = viewModel::send
+            canSend = state.canSend,
+            onChange = onInputChange,
+            onSend = onSend
         )
     }
 }
@@ -354,6 +375,7 @@ private fun ErrorBanner(message: String, onRetry: () -> Unit) {
 private fun InputBar(
     text: String,
     enabled: Boolean,
+    canSend: Boolean,
     onChange: (String) -> Unit,
     onSend: () -> Unit
 ) {
@@ -376,12 +398,12 @@ private fun InputBar(
         Spacer(Modifier.width(8.dp))
         IconButton(
             onClick = onSend,
-            enabled = enabled && text.isNotBlank()
+            enabled = canSend
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Send,
                 contentDescription = "发送",
-                tint = if (enabled && text.isNotBlank()) {
+                tint = if (canSend) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant

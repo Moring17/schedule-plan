@@ -3,7 +3,16 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from app.schemas.focus import ClientId, PositiveId, Timestamp
+
+
+class FocusReviewContext(BaseModel):
+    """A selected sync identity, never an owner assertion or client facts."""
+    model_config = ConfigDict(extra="forbid")
+    server_session_id: PositiveId
+    client_session_id: ClientId
+    client_updated_at: Timestamp
 
 
 class ChatRequest(BaseModel):
@@ -11,6 +20,7 @@ class ChatRequest(BaseModel):
     session_id: str = "home"
     # 健康数据由 App 本地 Gadgetbridge/Room 汇总后随本次请求携带；不持久化到服务端。
     health_summary: str | None = Field(default=None, max_length=2000)
+    focus_context: FocusReviewContext | None = None
 
 
 class HistoryImportItem(BaseModel):

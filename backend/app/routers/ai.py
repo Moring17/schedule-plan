@@ -102,6 +102,7 @@ async def chat(
             payload.session_id,
             health_summary=payload.health_summary,
             focus_owner=focus_owner,
+            focus_context=payload.focus_context,
         ):
             yield _sse_format(event)
 

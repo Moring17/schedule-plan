@@ -3,6 +3,9 @@ package com.scheduleplan.ui.screens.partner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.scheduleplan.BuildConfig
+import com.scheduleplan.data.focus.FocusReviewContext
+import com.scheduleplan.data.focus.FocusReviewContextProvider
+import com.scheduleplan.data.focus.FocusReviewState
 import com.scheduleplan.data.ai.OfflinePromptBuilder
 import com.scheduleplan.data.prefs.AiDirectSettings
 import com.scheduleplan.data.prefs.AiRouteMode
@@ -14,6 +17,7 @@ import com.scheduleplan.data.repository.AiFeaturesRepository
 import com.scheduleplan.data.prefs.AiDirectPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +34,8 @@ class ChatViewModel @Inject constructor(
     private val aiFeaturesRepository: AiFeaturesRepository,
     private val aiDirectPreferences: AiDirectPreferences,
     themePreferences: ThemePreferences,
-    private val offlinePromptBuilder: OfflinePromptBuilder
+    private val offlinePromptBuilder: OfflinePromptBuilder,
+    private val focusReviewProvider: FocusReviewContextProvider
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ChatUiState())
@@ -43,6 +48,22 @@ class ChatViewModel @Inject constructor(
     private var sendJob: Job? = null
     private var lastSentText: String? = null
     private var directSettings: AiDirectSettings = AiDirectSettings()
+    private var reviewSessionId: Long? = null
+    private var reviewJob: Job? = null
+
+    /** Prepare a draft only. Room completion unlocks sending; it never triggers a request. */
+    fun selectFocusReview(localSessionId: Long) {
+        if (reviewSessionId == localSessionId || sendJob?.isActive == true) return
+        reviewSessionId = localSessionId
+        reviewJob?.cancel()
+        _uiState.update { it.copy(focusReview = FocusReviewState(), focusToolNotice = null,
+            input = "复盘本次专注：请先读取本次会话摘要，说明行为评分、数据质量和休息建议；缺失数据请明确说明，不修改计划或标签。") }
+        reviewJob = viewModelScope.launch {
+            focusReviewProvider.observe(localSessionId).collect { state ->
+                _uiState.update { it.copy(focusReview = state) }
+            }
+        }
+    }
 
     init {
         loadHistory()
@@ -119,6 +140,8 @@ class ChatViewModel @Inject constructor(
 
     fun send() {
         if (sendJob?.isActive == true) return
+        if (!_uiState.value.canSend) return
+        val focusContext = _uiState.value.focusReview?.context
         val text = _uiState.value.input.trim()
         if (text.isEmpty()) return
         lastSentText = text
@@ -127,25 +150,34 @@ class ChatViewModel @Inject constructor(
                 input = "",
                 streaming = null,
                 toolStatus = null,
+                focusToolNotice = null,
                 error = null,
                 connection = ChatConnection.STREAMING,
                 scrollTick = it.scrollTick + 1
             )
         }
         sendJob = viewModelScope.launch {
-            val useDirect = shouldGoDirect()
-            _uiState.update { it.copy(direct = useDirect) }
-            if (useDirect && !directSettings.usable) {
-                _uiState.update {
-                    it.copy(
-                        connection = ChatConnection.ERROR,
-                        error = "${directSettings.provider.label} 直连配置不完整，请先在模型页填写 HTTPS 接口、模型名和 API Key",
-                        input = lastSentText.orEmpty()
-                    )
+            try {
+                // Focus MCP exists only on the authenticated backend, even in DIRECT/AUTO mode.
+                val useDirect = focusContext == null && shouldGoDirect()
+                _uiState.update { it.copy(direct = useDirect) }
+                if (useDirect && !directSettings.usable) {
+                    _uiState.update {
+                        it.copy(
+                            connection = ChatConnection.ERROR,
+                            error = "${directSettings.provider.label} 直连配置不完整，请先在模型页填写 HTTPS 接口、模型名和 API Key",
+                            input = lastSentText.orEmpty()
+                        )
+                    }
+                    return@launch
                 }
-                return@launch
+                if (useDirect) sendViaDirect(text) else sendViaBackend(text, focusContext)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update { it.copy(connection = ChatConnection.ERROR, toolStatus = null,
+                    error = "回复中断，请检查连接后重新发送。", input = lastSentText.orEmpty()) }
             }
-            if (useDirect) sendViaDirect(text) else sendViaBackend(text)
         }
     }
 
@@ -156,11 +188,11 @@ class ChatViewModel @Inject constructor(
         AiRouteMode.AUTO -> directSettings.usable && !probeBackend()
     }
 
-    private suspend fun sendViaBackend(text: String) {
+    private suspend fun sendViaBackend(text: String, focusContext: FocusReviewContext?) {
         repository.insertMessage(role = "user", content = text)
         val content = StringBuilder()
         val thinking = StringBuilder()
-        repository.sendMessage(message = text).collect { event ->
+        repository.sendMessage(message = text, focusContext = focusContext).collect { event ->
             when (event) {
                 is AiEvent.Thinking -> {
                     thinking.append(event.text)
@@ -173,7 +205,7 @@ class ChatViewModel @Inject constructor(
                 is AiEvent.Tool -> {
                     _uiState.update { it.copy(toolStatus = toolLabel(event.name)) }
                 }
-                is AiEvent.ToolResult -> Unit
+                is AiEvent.ToolResult -> _uiState.update { it.withToolResult(event) }
                 is AiEvent.Done -> Unit
                 is AiEvent.Error -> {
                     _uiState.update {
@@ -296,6 +328,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun toolLabel(name: String): String = when (name) {
+        "get_focus_session_summary" -> "正在读取本次专注摘要…"
         "list_plans" -> "正在查看计划…"
         "create_plan" -> "正在安排计划…"
         "complete_plan" -> "正在完成计划…"

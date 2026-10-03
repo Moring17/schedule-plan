@@ -87,4 +87,12 @@ object NetworkModule {
         return retrofit.newBuilder().client(focusClient).build()
             .create(com.scheduleplan.data.remote.FocusApiService::class.java)
     }
+    @Provides @Singleton
+    fun provideFocusPlanOutcomeApi(retrofit: Retrofit, client: OkHttpClient): com.scheduleplan.data.remote.FocusPlanOutcomeApi {
+        val focusClient = client.newBuilder().apply {
+            interceptors().removeAll { it is HttpLoggingInterceptor }
+        }.followRedirects(false).followSslRedirects(false).build()
+        return retrofit.newBuilder().client(focusClient).build()
+            .create(com.scheduleplan.data.remote.FocusPlanOutcomeApi::class.java)
+    }
 }

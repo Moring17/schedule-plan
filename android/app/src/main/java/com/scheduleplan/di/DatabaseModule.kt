@@ -330,6 +330,18 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_15_16 = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE TABLE `focus_plan_outcomes` (`local_session_id` INTEGER NOT NULL, " +
+                "`plan_server_id` INTEGER, `observed_at` INTEGER NOT NULL, `client_updated_at` TEXT NOT NULL, " +
+                "`result` TEXT NOT NULL, `unavailable_reason` TEXT, `backend_identity` TEXT NOT NULL, " +
+                "`state` TEXT NOT NULL, `body` TEXT, `next_attempt_at` INTEGER NOT NULL, " +
+                "`attempt_count` INTEGER NOT NULL, `last_error_code` TEXT, `lease_token` TEXT, " +
+                "`lease_until` INTEGER NOT NULL, PRIMARY KEY(`local_session_id`), " +
+                "FOREIGN KEY(`local_session_id`) REFERENCES `focus_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE)")
+        }
+    }
+
     internal val MIGRATIONS: Array<Migration> by lazy {
         arrayOf(
             MIGRATION_1_2,
@@ -345,7 +357,8 @@ object DatabaseModule {
             MIGRATION_11_12,
             MIGRATION_12_13,
             MIGRATION_13_14,
-            MIGRATION_14_15
+            MIGRATION_14_15,
+            MIGRATION_15_16
         )
     }
 }

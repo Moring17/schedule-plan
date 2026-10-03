@@ -16,6 +16,8 @@ from tests.focus_support import focus_mysql, mysql_sessions, manifest, packet, c
 
 def test_0006_0007_roundtrip(focus_mysql):
     config = Config("alembic.ini")
+    # Keep this historical proof scoped to 0007 despite later optional migrations.
+    command.downgrade(config, "0007_focus_sync_v1")
 
     async def inspect_schema(expect_focus):
         engine, sessions = mysql_sessions(focus_mysql)
@@ -78,3 +80,4 @@ def test_0006_0007_roundtrip(focus_mysql):
     asyncio.run(partial_schema("DROP TABLE focus_sessions"))
     command.upgrade(config, "0007_focus_sync_v1")
     asyncio.run(inspect_schema(True))
+    command.upgrade(config, "head")

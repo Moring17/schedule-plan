@@ -25,23 +25,23 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesVersion1To15AndPreservesPlanData() {
-        migrateAndAssert("migration-1-15.db", 1)
+    fun migratesVersion1To16AndPreservesPlanData() {
+        migrateAndAssert("migration-1-16.db", 1)
     }
 
     @Test
-    fun migratesVersion10To15AndPreservesPlanData() {
-        migrateAndAssert("migration-10-15.db", 10)
+    fun migratesVersion10To16AndPreservesPlanData() {
+        migrateAndAssert("migration-10-16.db", 10)
     }
 
     @Test
-    fun migratesVersion11To15AndPreservesPlanData() {
-        migrateAndAssert("migration-11-15.db", 11)
+    fun migratesVersion11To16AndPreservesPlanData() {
+        migrateAndAssert("migration-11-16.db", 11)
     }
 
     @Test
-    fun migratesRealVersion12SchemaTo15WithoutLosingExistingRows() {
-        val name = "migration-12-15.db"
+    fun migratesRealVersion12SchemaTo16WithoutLosingExistingRows() {
+        val name = "migration-12-16.db"
         createDatabaseFromExport(name, 12).use { helper ->
             val legacy = helper.writableDatabase
             legacy.execSQL(
@@ -111,8 +111,8 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersion13SchemaTo15AndKeepsExistingWindow() {
-        val name = "migration-13-15.db"
+    fun migratesRealVersion13SchemaTo16AndKeepsExistingWindow() {
+        val name = "migration-13-16.db"
         createDatabaseFromExport(name, 13).use { helper ->
             val legacy = helper.writableDatabase
             legacy.execSQL(
@@ -157,8 +157,8 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
-    fun migratesRealVersion14To15WithoutEnqueuingHistoricalSession() {
-        val name = "migration-14-15.db"
+    fun migratesRealVersion14To16WithoutEnqueuingHistoricalSession() {
+        val name = "migration-14-16.db"
         createDatabaseFromExport(name, 14).use { helper ->
             helper.writableDatabase.execSQL(
                 "INSERT INTO focus_sessions (id, plan_title_snapshot, main_tag_name_snapshot, " +
@@ -171,7 +171,7 @@ class AppDatabaseMigrationTest {
             .addMigrations(*DatabaseModule.MIGRATIONS).allowMainThreadQueries().build()
         try {
             val migrated = database.openHelper.writableDatabase
-            assertEquals(15, migrated.version)
+            assertEquals(16, migrated.version)
             migrated.query("SELECT plan_title_snapshot, updated_at FROM focus_sessions WHERE id = 1").use {
                 assertEquals(true, it.moveToFirst())
                 assertEquals("historical focus", it.getString(0))
@@ -181,6 +181,37 @@ class AppDatabaseMigrationTest {
                 migrated.query("SELECT COUNT(*) FROM $table").use {
                     it.moveToFirst(); assertEquals(0, it.getInt(0))
                 }
+            }
+        } finally { database.close() }
+    }
+
+    @Test
+    fun migratesRealVersion15To16KeepsFrozenManifestAndDoesNotInventOutcome() {
+        val name = "migration-15-16.db"
+        createDatabaseFromExport(name, 15).use { helper ->
+            val legacy = helper.writableDatabase
+            legacy.execSQL("INSERT INTO focus_sessions (id, plan_title_snapshot, main_tag_name_snapshot, " +
+                "target_duration_sec, started_at, ended_at, status, result, created_at, updated_at) " +
+                "VALUES (1, 'historical focus', 'Study', 1500, 1000, 1501000, 'COMPLETED', 'COMPLETED', 1000, 1501000)")
+            legacy.execSQL("INSERT INTO focus_session_sync_states (local_session_id, client_session_id, client_updated_at, " +
+                "backend_identity, state, codec_version, manifest_body, server_session_id, attempt_count, next_attempt_at, " +
+                "lease_until, created_at, updated_at) VALUES (1, '018f0000-0000-7000-8000-000000000001', " +
+                "'1970-01-01T00:25:01.000Z', 'https://backend.invalid/api/v1/', 'COMPLETE', 'focus-compact.v1', " +
+                "'frozen synthetic bytes', 901, 0, 0, 0, 1000, 1501000)")
+        }
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*DatabaseModule.MIGRATIONS).allowMainThreadQueries().build()
+        try {
+            val migrated = database.openHelper.writableDatabase
+            assertEquals(16, migrated.version)
+            migrated.query("SELECT state, manifest_body, server_session_id FROM focus_session_sync_states WHERE local_session_id = 1").use {
+                assertEquals(true, it.moveToFirst())
+                assertEquals("COMPLETE", it.getString(0))
+                assertEquals("frozen synthetic bytes", it.getString(1))
+                assertEquals(901L, it.getLong(2))
+            }
+            migrated.query("SELECT COUNT(*) FROM focus_plan_outcomes").use {
+                it.moveToFirst(); assertEquals(0, it.getInt(0))
             }
         } finally { database.close() }
     }

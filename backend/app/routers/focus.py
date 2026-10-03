@@ -17,6 +17,10 @@ from app.schemas.focus import (
 from app.services.focus_ingestion import FocusIngestionModule, FocusError, OwnerContext
 from app.schemas.focus_summary import FocusSummarySuccess
 from app.services.focus_statistics import FocusStatisticsService
+from app.schemas.focus_outcome import FocusPlanOutcomeV1, FocusPlanOutcomeSuccess
+from app.services.focus_outcome import FocusPlanOutcomeService
+from app.schemas.focus_report import FocusReportScope, FocusTagReportSuccess
+from app.services.focus_longitudinal import FocusLongitudinalAnalysis
 
 router = APIRouter(prefix="/api/v1/focus", tags=["focus"])
 MAX_BODY_BYTES = 256 * 1024
@@ -156,6 +160,42 @@ async def session_summary(server_session_id: str, owner=Depends(get_focus_owner)
     return success(await service.get_focus_session_summary(owner, int(server_session_id)))
 
 
+@router.put("/sessions/{client_id}/plan-outcome", response_model=FocusPlanOutcomeSuccess,
+            openapi_extra=request_documentation(FocusPlanOutcomeV1))
+async def put_plan_outcome(client_id: str, request: Request,
+                           owner=Depends(get_focus_owner), db=Depends(get_db)):
+    validate_path(client_id)
+    value = await read_value(request, FocusPlanOutcomeV1)
+    if value.client_session_id != client_id:
+        raise FocusError("INVALID_FIELD")
+    return success(await FocusPlanOutcomeService(db).put(owner, value))
+
+
+@router.get("/sessions/{client_id}/plan-outcome", response_model=FocusPlanOutcomeSuccess)
+async def get_plan_outcome(client_id: str, owner=Depends(get_focus_owner), db=Depends(get_db)):
+    validate_path(client_id)
+    return success(await FocusPlanOutcomeService(db).get(owner, client_id))
+
+
 async def focus_error_handler(_: Request, error: FocusError):
     headers = {"WWW-Authenticate": "X-API-Key"} if error.status == 401 else None
     return JSONResponse(status_code=error.status, content={"detail": error.detail()}, headers=headers)
+
+
+@router.get("/tag-report", response_model=FocusTagReportSuccess)
+async def tag_report(request: Request, owner=Depends(get_focus_owner), db=Depends(get_db)):
+    if not get_settings().FOCUS_LONGITUDINAL_ENABLED:
+        raise FocusError("FEATURE_DISABLED", 503)
+    query = request.query_params
+    allowed = {"primary_tag_ids", "date_from", "date_to"}
+    if set(query) != allowed or any(len(query.getlist(name)) != 1 for name in allowed):
+        raise FocusError("INVALID_FIELD")
+    ids = query["primary_tag_ids"]
+    if len(ids) > 100 or not re.fullmatch(r"[1-9][0-9]{0,18}(,[1-9][0-9]{0,18}){0,4}", ids):
+        raise FocusError("INVALID_FIELD")
+    try:
+        scope = FocusReportScope.model_validate({"primaryTagIds": [int(part) for part in ids.split(",")],
+            "dateFrom": query["date_from"], "dateTo": query["date_to"]})
+    except (ValidationError, ValueError):
+        raise FocusError("INVALID_FIELD") from None
+    return success(await FocusLongitudinalAnalysis(db).report(owner, scope))

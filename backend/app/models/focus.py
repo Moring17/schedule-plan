@@ -80,6 +80,15 @@ class FocusSession(Base):
     expected_local_suggestions = sa.Column(sa.BigInteger(), nullable=False)
 
 
+class FocusPlanOutcome(Base):
+    __tablename__ = "focus_plan_outcomes"
+    focus_session_id = sa.Column(sa.BigInteger(), sa.ForeignKey("focus_sessions.id", ondelete="CASCADE"), primary_key=True)
+    owner_id = sa.Column(sa.BigInteger(), nullable=False)
+    payload_json = sa.Column(sa.JSON(), nullable=False)
+    payload_digest = sa.Column(sa.String(64), nullable=False)
+    created_at = sa.Column(UTCDateTime, nullable=False, default=utc_now)
+
+
 class FocusEvent(Base):
     __tablename__ = "focus_events"
     __table_args__ = (

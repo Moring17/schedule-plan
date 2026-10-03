@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     FOCUS_RAW_RETENTION_SCHEDULER: bool = False
     # Enable only after focus migrations and shared-key authentication are ready.
     FOCUS_MCP_ENABLED: bool = False
+    FOCUS_LONGITUDINAL_ENABLED: bool = False
     FOCUS_MCP_TIMEOUT_SECONDS: float = Field(default=8.0, ge=0.1, le=30.0)
 
     # AI 伴侣（OpenAI 兼容，DeepSeek / GPT 可切换）

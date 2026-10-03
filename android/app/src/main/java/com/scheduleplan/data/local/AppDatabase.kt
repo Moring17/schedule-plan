@@ -29,6 +29,7 @@ import com.scheduleplan.data.local.entity.TagEntity
 
 @Database(
     entities = [
+        com.scheduleplan.data.local.entity.FocusPlanOutcomeEntity::class,
         com.scheduleplan.data.local.entity.FocusCaptureFinalizationEntity::class,
         com.scheduleplan.data.local.entity.FocusSessionSyncStateEntity::class,
         com.scheduleplan.data.local.entity.FocusSyncChunkEntity::class,
@@ -47,10 +48,11 @@ import com.scheduleplan.data.local.entity.TagEntity
         SyncMetadataEntity::class,
         PendingSyncEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
+    abstract fun focusPlanOutcomeDao(): com.scheduleplan.data.local.dao.FocusPlanOutcomeDao
     abstract fun focusSyncDao(): com.scheduleplan.data.local.dao.FocusSyncDao
     abstract fun aiCacheDao(): AiCacheDao
     abstract fun aiMessageDao(): AiMessageDao

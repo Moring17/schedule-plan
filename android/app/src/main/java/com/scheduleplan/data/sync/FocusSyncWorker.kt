@@ -14,14 +14,19 @@ import kotlinx.coroutines.CancellationException
 @HiltWorker
 class FocusSyncWorker @AssistedInject constructor(@Assisted context: Context,
     @Assisted parameters: WorkerParameters, private val synchronizer: FocusSynchronizer,
-    private val store: RoomFocusSyncStore) : CoroutineWorker(context, parameters) {
+    private val store: RoomFocusSyncStore,
+    private val outcomes: com.scheduleplan.data.sync.focus.RoomFocusPlanOutcomeStore,
+    private val outcomeSynchronizer: com.scheduleplan.data.sync.focus.FocusPlanOutcomeSynchronizer) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         if (!BuildConfig.BACKEND_ENABLED || !BuildConfig.FOCUS_SYNC_ENABLED) return Result.success()
         return try {
-            if (inputData.getBoolean(FocusSyncScheduler.AUTH_RECOVERED, false))
+            if (inputData.getBoolean(FocusSyncScheduler.AUTH_RECOVERED, false)) {
                 store.wakeAuthentication(BuildConfig.API_BASE_URL)
+                if (BuildConfig.FOCUS_PLAN_OUTCOME_ENABLED) outcomes.wakeAuthentication(BuildConfig.API_BASE_URL)
+            }
             synchronizer.syncDue()
-            if (store.hasPending()) Result.retry() else Result.success()
+            outcomeSynchronizer.syncDue()
+            if (store.hasPending() || (BuildConfig.FOCUS_PLAN_OUTCOME_ENABLED && outcomes.hasPending())) Result.retry() else Result.success()
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { Result.retry() }
     }

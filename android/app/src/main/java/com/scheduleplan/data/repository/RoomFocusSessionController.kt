@@ -124,6 +124,10 @@ class RoomFocusSessionController @Inject constructor(
                 is FocusEngineResult.NoChange -> FocusCommandResult.NoChange(result.snapshot)
                 is FocusEngineResult.Applied -> {
                     persistTransition(result.snapshot)
+                    if (!result.snapshot.session.isActive) {
+                        com.scheduleplan.data.sync.focus.RoomFocusPlanOutcomeStore(database)
+                            .captureTerminal(result.snapshot.session.id)
+                    }
                     FocusCommandResult.Success(
                         requireNotNull(focusSessionDao.getSession(result.snapshot.session.id)).toDomain()
                     )
@@ -201,6 +205,8 @@ class RoomFocusSessionController @Inject constructor(
                             )
                         }
                     }
+                    com.scheduleplan.data.sync.focus.RoomFocusPlanOutcomeStore(database)
+                        .captureTerminal(result.snapshot.session.id)
                     FocusCompletionCommit(
                         result = FocusCommandResult.Success(
                             requireNotNull(

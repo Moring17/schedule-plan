@@ -82,11 +82,15 @@ async def test_real_stdio_binds_owner_and_respects_explicit_tags(outcome_client,
     ("nonfinite", "INVALID_RESPONSE"), ("mirror", "INVALID_RESPONSE"),
     ("missing_version", "INVALID_RESPONSE"), ("scope", "INVALID_RESPONSE"),
     ("tag", "INVALID_RESPONSE"), ("evidence", "INVALID_RESPONSE"),
+    ("candidate_scope", "INVALID_RESPONSE"), ("candidate_digest", "INVALID_RESPONSE"),
 ])
 async def test_untrusted_report_peer_cannot_substitute_scope_or_unbounded_output(outcome_client, monkeypatch, mode, expected):
     monkeypatch.setattr(get_settings(), "FOCUS_LONGITUDINAL_ENABLED", True)
     client, _, _ = outcome_client
     await ingest(client, sample(0, tag=72))
+    if mode in {"candidate_scope", "candidate_digest"}:
+        for day in range(1, 5):
+            await ingest(client, sample(day, tag=72))
     scope = SCOPE | {"primary_tag_ids": [72]}
     report = (await client.get("/api/v1/focus/tag-report", headers=HEADERS,
         params=QUERY | {"primary_tag_ids": "72"})).json()["data"]
@@ -106,6 +110,10 @@ async def test_untrusted_report_peer_cannot_substitute_scope_or_unbounded_output
         data["report"]["tags"][0]["primaryTagId"] = 73
     elif mode == "evidence":
         data["report"]["evidence"][0]["endedAt"] = scope["date_to"]
+    elif mode == "candidate_scope":
+        data["report"]["candidates"][0]["evidenceRef"]["primaryTagId"] = 73
+    elif mode == "candidate_digest":
+        data["report"]["candidates"][0]["evidenceRef"]["cohortDigest"] = "0" * 64
 
     async def reply(ctx, params):
         return CallToolResult(content=[TextContent(type="text", text="{}" if mode == "mirror" else json.dumps(data))],

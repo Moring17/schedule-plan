@@ -21,6 +21,8 @@ from app.schemas.focus_outcome import FocusPlanOutcomeV1, FocusPlanOutcomeSucces
 from app.services.focus_outcome import FocusPlanOutcomeService
 from app.schemas.focus_report import FocusReportScope, FocusTagReportSuccess
 from app.services.focus_longitudinal import FocusLongitudinalAnalysis
+from app.schemas.focus_advice import FocusAdviceCreate, FocusAdviceDecision, FocusAdviceApplication
+from app.services.focus_advice import FocusAdviceService
 
 router = APIRouter(prefix="/api/v1/focus", tags=["focus"])
 MAX_BODY_BYTES = 256 * 1024
@@ -199,3 +201,41 @@ async def tag_report(request: Request, owner=Depends(get_focus_owner), db=Depend
     except (ValidationError, ValueError):
         raise FocusError("INVALID_FIELD") from None
     return success(await FocusLongitudinalAnalysis(db).report(owner, scope))
+
+
+def require_advice_enabled():
+    if not get_settings().FOCUS_LONGITUDINAL_ENABLED:
+        raise FocusError("FEATURE_DISABLED", 503)
+
+
+def advice_path(value):
+    if not re.fullmatch(r"[1-9][0-9]{0,18}", value) or int(value) >= 2**63:
+        raise FocusError("INVALID_FIELD")
+    return int(value)
+
+
+@router.post("/advice", openapi_extra=request_documentation(FocusAdviceCreate))
+async def create_advice(request: Request, owner=Depends(get_focus_owner), db=Depends(get_db)):
+    require_advice_enabled()
+    value = await read_value(request, FocusAdviceCreate)
+    return success(await FocusAdviceService(db).create(owner, value))
+
+
+@router.get("/advice/{advice_id}")
+async def read_advice(advice_id: str, owner=Depends(get_focus_owner), db=Depends(get_db)):
+    require_advice_enabled()
+    return success(await FocusAdviceService(db).get(owner, advice_path(advice_id)))
+
+
+@router.post("/advice/{advice_id}/decision", openapi_extra=request_documentation(FocusAdviceDecision))
+async def decide_advice(advice_id: str, request: Request, owner=Depends(get_focus_owner), db=Depends(get_db)):
+    require_advice_enabled()
+    value = await read_value(request, FocusAdviceDecision)
+    return success(await FocusAdviceService(db).decide(owner, advice_path(advice_id), value))
+
+
+@router.post("/advice/{advice_id}/applications", openapi_extra=request_documentation(FocusAdviceApplication))
+async def apply_advice(advice_id: str, request: Request, owner=Depends(get_focus_owner), db=Depends(get_db)):
+    require_advice_enabled()
+    value = await read_value(request, FocusAdviceApplication)
+    return success(await FocusAdviceService(db).apply(owner, advice_path(advice_id), value))

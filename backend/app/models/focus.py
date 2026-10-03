@@ -250,3 +250,41 @@ class FocusRetentionRun(Base):
     deleted_rr_count = sa.Column(sa.BigInteger(), nullable=False)
     status = sa.Column(sa.String(16), nullable=False)
     error_code = sa.Column(sa.String(64), nullable=True)
+
+
+class FocusAdvice(Base):
+    __tablename__ = "focus_advice"
+    __table_args__ = (sa.Index("ix_focus_advice_owner", "owner_id", "id"),
+        sa.CheckConstraint("owner_id > 0", name="ck_focus_advice_owner"),
+        sa.CheckConstraint("state IN ('PROPOSED', 'ACCEPTED', 'IGNORED', 'APPLIED')", name="ck_focus_advice_state"))
+    id = sa.Column(sa.BigInteger(), primary_key=True, autoincrement=True)
+    owner_id = sa.Column(sa.BigInteger(), nullable=False)
+    payload_json = sa.Column(sa.JSON(), nullable=False)
+    state = sa.Column(sa.String(16), nullable=False)
+    created_at = sa.Column(UTCDateTime, nullable=False)
+    decided_at = sa.Column(UTCDateTime, nullable=True)
+
+
+class FocusAdviceRequest(Base):
+    __tablename__ = "focus_advice_requests"
+    __table_args__ = (sa.UniqueConstraint("owner_id", "request_id", name="uq_focus_advice_request"),)
+    id = sa.Column(sa.BigInteger(), primary_key=True, autoincrement=True)
+    owner_id = sa.Column(sa.BigInteger(), nullable=False)
+    request_id = sa.Column(sa.String(36), nullable=False)
+    payload_digest = sa.Column(sa.String(64), nullable=False)
+    response_json = sa.Column(sa.JSON(), nullable=True)
+    created_at = sa.Column(UTCDateTime, nullable=False)
+
+
+class FocusAdviceApplied(Base):
+    __tablename__ = "focus_advice_applications"
+    __table_args__ = (sa.UniqueConstraint("advice_id", "focus_session_id", name="uq_focus_advice_application"),)
+    id = sa.Column(sa.BigInteger(), primary_key=True, autoincrement=True)
+    owner_id = sa.Column(sa.BigInteger(), nullable=False)
+    advice_id = sa.Column(sa.BigInteger(), sa.ForeignKey("focus_advice.id", ondelete="RESTRICT"), nullable=False)
+    focus_session_id = sa.Column(sa.BigInteger(), sa.ForeignKey("focus_sessions.id", ondelete="RESTRICT"), nullable=False)
+    client_session_id = sa.Column(sa.String(36), nullable=False)
+    client_updated_at = sa.Column(UTCDateTime, nullable=False)
+    started_at = sa.Column(UTCDateTime, nullable=False)
+    actual_target_duration_millis = sa.Column(sa.BigInteger(), nullable=False)
+    recorded_at = sa.Column(UTCDateTime, nullable=False)

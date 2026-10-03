@@ -159,18 +159,55 @@ class ReportEvidence(FocusValue):
     historical_reference: HistoricalReference
 
 
+class CandidateEvidence(FocusValue):
+    primary_tag_id: PositiveId
+    cohort_digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    metrics: dict[str, Metric]
+
+
+class FocusCandidate(FocusValue):
+    candidate_id: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+    kind: Literal["TRY_TARGET_DURATION", "REDUCE_INTERRUPTION", "PREPARE_START"]
+    reason: Literal["HISTORICAL_CONTINUOUS_AND_TARGET_ALLOW_PRESET", "REPEATED_ABNORMAL_EXITS", "MEDIAN_LATE_START"]
+    evidence_ref: CandidateEvidence
+    parameter: Literal[25, 45, 60] | None
+    unit: Literal["MINUTES"] | None
+    source: Literal["DETERMINISTIC_REPORT_POLICY"]
+    limitations: list[str]
+
+    @model_validator(mode="after")
+    def parameter_matches_kind(self):
+        if self.kind == "TRY_TARGET_DURATION":
+            if type(self.parameter) is not int or self.unit != "MINUTES":
+                raise ValueError("duration parameter required")
+        elif self.parameter is not None or self.unit is not None:
+            raise ValueError("non-duration advice has no parameter")
+        return self
+
+
 class FocusTagReport(FocusValue):
     report_version: Literal["focus-tag-report.v1"]
-    policy_version: Literal["m8f-f3-longitudinal-v1"]
+    policy_version: Literal["m8f-f5-advice-v1"]
     scope: FocusReportScope
     as_of: Timestamp
     cohort_digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
     cohort_count: Count
     tags: Annotated[list[ReportTag], Field(min_length=1, max_length=5)]
-    candidates: Annotated[list[dict], Field(max_length=0)]
+    candidates: Annotated[list[FocusCandidate], Field(max_length=3)]
     evidence: Annotated[list[ReportEvidence], Field(max_length=20)]
     evidence_omitted: Count
     limitations: list[str]
+
+    @model_validator(mode="after")
+    def candidate_evidence_matches_report(self):
+        if len({c.candidate_id for c in self.candidates}) != len(self.candidates):
+            raise ValueError("duplicate candidate identity")
+        for candidate in self.candidates:
+            ref = candidate.evidence_ref
+            if (ref.primary_tag_id not in self.scope.primary_tag_ids or ref.cohort_digest != self.cohort_digest
+                or not ref.metrics or any(m.n < 5 or m.median is None for m in ref.metrics.values())):
+                raise ValueError("candidate evidence does not match report")
+        return self
 
 
 class FocusTagReportSuccess(FocusValue):

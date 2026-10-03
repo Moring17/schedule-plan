@@ -15,7 +15,7 @@ from app.services.focus_ingestion import FocusError, OwnerContext, naive
 BEHAVIOR_VERSION = "m8d-d1-behavior-v1"
 MAX_SESSIONS = 5000
 MAX_OUTPUT_BYTES = 64 * 1024
-POLICY_VERSION = "m8f-f3-longitudinal-v1"
+POLICY_VERSION = "m8f-f5-advice-v1"
 HRV_VERSION = "m8d-d1-v1"
 MAX_DERIVED_RECORDS = 20_000
 RR_METRICS = {"meanHeartRateBpm": "mean_heart_rate_bpm", "lnRmssd": "ln_rmssd",
@@ -310,6 +310,35 @@ class FocusLongitudinalAnalysis:
                                     "manifestDigest": r.manifest_digest, "outcome": outcomes.get(r.id)} for r in rows]}
         digest = hashlib.sha256(json.dumps(digest_body, sort_keys=True, ensure_ascii=False, allow_nan=False,
                                            separators=(",", ":")).encode()).hexdigest()
+        candidates = []
+        for tag in tags:
+            if tag["availability"]["behavior"] != "READY":
+                continue
+            saved = tag["behavior"]["metrics"]
+            continuous, target = saved["longestContinuousDurationMillis"], saved["targetDurationMillis"]
+            presets = [n for n in (25, 45, 60) if min(continuous["n"], target["n"]) >= 5
+                       and n * 60000 <= min(continuous["median"], target["median"])]
+            if presets:
+                parameter = presets[-1]
+                identity = f"{POLICY_VERSION}:{digest}:{tag['primaryTagId']}:TRY_TARGET_DURATION:{parameter}"
+                candidates.append({"candidateId": hashlib.sha256(identity.encode()).hexdigest(),
+                    "kind": "TRY_TARGET_DURATION", "reason": "HISTORICAL_CONTINUOUS_AND_TARGET_ALLOW_PRESET",
+                    "evidenceRef": {"primaryTagId": tag["primaryTagId"], "cohortDigest": digest,
+                        "metrics": {"longestContinuousDurationMillis": continuous, "targetDurationMillis": target}},
+                    "parameter": parameter, "unit": "MINUTES", "source": "DETERMINISTIC_REPORT_POLICY",
+                    "limitations": ["TRIAL_NOT_PROVEN_EFFECT", "USER_CHOICE_NO_AUTOMATIC_EXECUTION"]})
+            for kind, reason, metric, threshold in (
+                ("REDUCE_INTERRUPTION", "REPEATED_ABNORMAL_EXITS", "abnormalExitCount", 1),
+                ("PREPARE_START", "MEDIAN_LATE_START", "startDeviationMillis", 300000),
+            ):
+                fact = saved[metric]
+                if fact["n"] >= 5 and fact["median"] >= threshold:
+                    identity = f"{POLICY_VERSION}:{digest}:{tag['primaryTagId']}:{kind}:None"
+                    candidates.append({"candidateId": hashlib.sha256(identity.encode()).hexdigest(),
+                        "kind": kind, "reason": reason, "evidenceRef": {"primaryTagId": tag["primaryTagId"],
+                            "cohortDigest": digest, "metrics": {metric: fact}}, "parameter": None, "unit": None,
+                        "source": "DETERMINISTIC_REPORT_POLICY", "limitations": [
+                            "TRIAL_NOT_PROVEN_EFFECT", "USER_CHOICE_NO_AUTOMATIC_EXECUTION"]})
         now = self.clock()
         if now.tzinfo is not None:
             now = now.astimezone(timezone.utc).replace(tzinfo=None)
@@ -323,7 +352,7 @@ class FocusLongitudinalAnalysis:
         evidence_rows.sort(key=lambda r: (r.ended_at, r.client_session_id))
         return FocusTagReport.model_validate({"reportVersion": "focus-tag-report.v1", "policyVersion": POLICY_VERSION,
             "scope": canonical_scope, "asOf": timestamp_text(now), "cohortDigest": digest, "cohortCount": len(rows), "tags": tags,
-            "candidates": [], "evidence": [{"serverSessionId": r.id, "clientSessionId": r.client_session_id,
+            "candidates": candidates[:3], "evidence": [{"serverSessionId": r.id, "clientSessionId": r.client_session_id,
                 "clientUpdatedAt": timestamp_text(r.client_updated_at), "primaryTagId": r.main_tag_server_id,
                 "endedAt": timestamp_text(r.ended_at), "behaviorVersion": r.behavior_version,
                 "behaviorValid": not reasons[r.id], "excludedReasons": reasons[r.id], "metrics": facts[r.id],

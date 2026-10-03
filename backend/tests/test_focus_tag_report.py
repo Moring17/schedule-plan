@@ -68,7 +68,7 @@ async def test_four_accumulates_five_exposes_observation_not_prediction(outcome_
     assert comparison["medianDifference"]["totalScore"] == 50.0
     assert tag["availability"]["planAssociation"] == "UNAVAILABLE"
     assert tag["availability"]["physiology"] == "UNAVAILABLE"
-    assert tag["counts"]["rrValid"] is None  # F3 quality policy has not been implemented
+    assert tag["counts"]["rrValid"] == 0  # No qualifying RR facts; behavior remains ready.
     assert "owner" not in ready.text and "planTitle" not in ready.text and "rrRaw" not in ready.text
 
 

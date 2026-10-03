@@ -64,17 +64,72 @@ class ReportCounts(FocusValue):
     known_plan_outcomes: Count
     unknown_plan_outcomes: Count
     rr_capability: Count
-    rr_valid: None
+    rr_valid: Count
 
 
 class ReportAvailability(FocusValue):
     behavior: Literal["READY", "ACCUMULATING"]
-    plan_association: Literal["UNAVAILABLE"]
-    physiology: Literal["UNAVAILABLE"]
+    plan_association: Literal["READY", "ACCUMULATING", "UNAVAILABLE"]
+    physiology: Literal["READY", "ACCUMULATING", "UNAVAILABLE"]
 
 
-class DeferredBranch(FocusValue):
-    unavailable_reason: Literal["NOT_IMPLEMENTED_F3"]
+class SessionRRSummary(FocusValue):
+    window_count: Count
+    covered_millis: int
+    fraction_of_session_elapsed: Number
+    median_window_coverage: Number
+    mean_heart_rate_bpm: Number
+    ln_rmssd: Number
+    rmssd_millis: Number
+    sdnn_millis: Number
+
+
+class HistoricalReference(FocusValue):
+    basis: Literal["SCOPE_PRIOR_SESSIONS_ENDED_BEFORE_CURRENT_START"]
+    state: Literal["READY", "ACCUMULATING", "UNAVAILABLE"]
+    n: Count
+    metrics: dict[str, Metric] | None
+    difference: dict[str, Number] | None
+
+
+class PhysiologyComparison(FocusValue):
+    basis: Literal["LOWER_BEHAVIOR_HALF_VS_REMAINDER_NOT_CAUSAL"]
+    lower_behavior: ObservationPeriod
+    higher_behavior: ObservationPeriod
+    median_difference: dict[str, Number]
+
+
+class ReportPhysiology(FocusValue):
+    version: Literal["m8d-d1-v1"]
+    unavailable_reason: Literal["NO_RR_VALID_SESSIONS", "NEED_FIVE_RR_SESSIONS"] | None
+    reason_counts: dict[str, Count]
+    version_counts: dict[str, Count]
+    window_exclusion_counts: dict[str, Count]
+    metrics: dict[str, Metric] | None
+    paired_behavior_score: Metric | None
+    behavior_comparison: PhysiologyComparison | None
+    comparison_unavailable_reason: Literal["NEED_FIVE_RR_SESSIONS", "NO_BEHAVIOR_VARIATION"] | None
+
+
+class PlanPairCounts(FocusValue):
+    identified: Count
+    paired: Count
+    done: Count
+    not_done: Count
+    cancelled: Count
+    unknown: Count
+    no_behavior: Count
+    missing_identity_sessions: Count
+
+
+class PlanAssociation(FocusValue):
+    basis: Literal["TERMINAL_PLAN_OBSERVATION_NOT_CAUSAL"]
+    unavailable_reason: Literal["NO_KNOWN_PAIRED_PLANS", "NEED_FIVE_BEHAVIOR_SESSIONS",
+        "NEED_FIVE_PAIRED_PLANS", "NO_PLAN_RESULT_VARIATION", "NEED_TWO_PLANS_PER_GROUP"] | None
+    counts: PlanPairCounts
+    done: Metric | None
+    not_done: Metric | None
+    difference: Number | None
 
 
 class ReportTag(FocusValue):
@@ -84,8 +139,8 @@ class ReportTag(FocusValue):
     counts: ReportCounts
     availability: ReportAvailability
     behavior: ReportBehavior
-    plan_association: DeferredBranch
-    physiology: DeferredBranch
+    plan_association: PlanAssociation
+    physiology: ReportPhysiology
 
 
 class ReportEvidence(FocusValue):
@@ -99,11 +154,14 @@ class ReportEvidence(FocusValue):
     excluded_reasons: list[str]
     metrics: dict[str, Number | None]
     plan_result: Literal["DONE", "TODO", "IN_PROGRESS", "CANCELLED", "UNKNOWN"]
+    rr_summary: SessionRRSummary | None
+    rr_unavailable_reasons: list[str]
+    historical_reference: HistoricalReference
 
 
 class FocusTagReport(FocusValue):
     report_version: Literal["focus-tag-report.v1"]
-    policy_version: Literal["m8f-f2-behavior-v1"]
+    policy_version: Literal["m8f-f3-longitudinal-v1"]
     scope: FocusReportScope
     as_of: Timestamp
     cohort_digest: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]

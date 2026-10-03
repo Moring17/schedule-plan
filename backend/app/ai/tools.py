@@ -21,8 +21,9 @@ from app.ai.memory import remember, retrieve_memories
 from app.config import get_settings
 from app.mcp.focus_client import FocusAnalysisClient
 from app.mcp.focus_contract import TOOL_NAME, failure
+from app.mcp.focus_contract import REPORT_TOOL_NAME, report_failure, report_scope, same_scope
 from app.services.focus_ingestion import OwnerContext
-from app.schemas.ai import FocusReviewContext
+from app.schemas.ai import FocusReviewContext, FocusAnalysisContext
 
 
 def _ok(**kwargs: Any) -> dict[str, Any]:
@@ -228,11 +229,34 @@ TOOL_SPECS: list[dict[str, Any]] = [
 
 async def execute_tool(db: AsyncSession, name: str, args: dict[str, Any], *,
                        focus_owner: OwnerContext | None = None,
-                       focus_context: FocusReviewContext | None = None) -> dict[str, Any]:
+                       focus_context: FocusReviewContext | None = None,
+                       focus_analysis_context: FocusAnalysisContext | None = None) -> dict[str, Any]:
     """按名称执行工具，返回给模型的结果（dict，最终会序列化为 JSON）。"""
+    if focus_analysis_context is not None and name != REPORT_TOOL_NAME:
+        return {**report_failure("TOOL_NOT_ALLOWED").model_dump(mode="json", by_alias=True),
+                "message": "标签分析只允许读取选定范围报告，不能修改计划、标签、记忆或调用其他工具。"}
     if focus_context is not None and name != TOOL_NAME:
         return {**failure("TOOL_NOT_ALLOWED").model_dump(mode="json", by_alias=True),
                 "message": "专注复盘只允许读取选定会话，不能修改计划、标签或调用其他工具。"}
+    if name == REPORT_TOOL_NAME:
+        if not get_settings().FOCUS_MCP_ENABLED:
+            result = report_failure("TOOL_NOT_ALLOWED")
+        elif focus_owner is None:
+            result = report_failure("AUTH_REQUIRED")
+        elif focus_analysis_context is None:
+            result = report_failure("INVALID_FIELD")
+        else:
+            try:
+                scope = report_scope(args)
+                matched = same_scope(scope, focus_analysis_context.scope())
+            except ValueError:
+                matched = False
+            result = (await FocusAnalysisClient().get_focus_tag_report(focus_owner, args)
+                      if matched else report_failure("INVALID_FIELD"))
+        data = result.model_dump(mode="json", by_alias=True)
+        data["message"] = ("标签报告已读取；样本不足的分支保持数据积累中，不推断关联。" if result.ok else
+            f"标签报告暂不可用（{result.error_code}），可继续普通对话；请勿推断未验证的统计事实。")
+        return data
     if name == TOOL_NAME:
         if not get_settings().FOCUS_MCP_ENABLED:
             result = failure("TOOL_NOT_ALLOWED")

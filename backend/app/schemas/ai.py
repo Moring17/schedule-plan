@@ -1,10 +1,29 @@
 """AI 伴侣接口 Schema。"""
 
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.schemas.focus import ClientId, PositiveId, Timestamp
+from app.schemas.focus_report import FocusReportScope
+
+
+class FocusAnalysisContext(BaseModel):
+    """Explicit user-selected UTC range and tag identities, never model facts."""
+    model_config = ConfigDict(extra="forbid")
+    primary_tag_ids: Annotated[list[PositiveId], Field(min_length=1, max_length=5)]
+    date_from: Timestamp
+    date_to: Timestamp
+
+    def scope(self):
+        data = self.model_dump(mode="json")
+        return FocusReportScope.model_validate({"primaryTagIds": data["primary_tag_ids"],
+            "dateFrom": data["date_from"], "dateTo": data["date_to"]})
+
+    @model_validator(mode="after")
+    def bounded(self):
+        self.scope()
+        return self
 
 
 class FocusReviewContext(BaseModel):
@@ -21,6 +40,13 @@ class ChatRequest(BaseModel):
     # 健康数据由 App 本地 Gadgetbridge/Room 汇总后随本次请求携带；不持久化到服务端。
     health_summary: str | None = Field(default=None, max_length=2000)
     focus_context: FocusReviewContext | None = None
+    focus_analysis_context: FocusAnalysisContext | None = None
+
+    @model_validator(mode="after")
+    def one_focus_mode(self):
+        if self.focus_context is not None and self.focus_analysis_context is not None:
+            raise ValueError("select either session review or tag analysis")
+        return self
 
 
 class HistoryImportItem(BaseModel):

@@ -5,8 +5,11 @@ from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool, ToolAn
 
 from app.services.focus_ingestion import FocusError, OwnerContext
 from app.services.focus_statistics import FocusStatisticsService
+from app.services.focus_longitudinal import FocusLongitudinalAnalysis
+from app.config import get_settings
 from app.mcp.focus_contract import (
     TOOL_NAME, SESSION_INPUT_SCHEMA, FocusToolResult, MAX_OUTPUT_BYTES, encode_result, failure, valid_session_id,
+    REPORT_TOOL_NAME, REPORT_INPUT_SCHEMA, FocusReportToolResult, report_scope, report_failure,
 )
 
 
@@ -15,17 +18,41 @@ def create_focus_server(owner: OwnerContext, *, sessions=None):
         from app.database import AsyncSessionLocal
         sessions = AsyncSessionLocal
     async def list_tools(ctx, params):
-        return ListToolsResult(tools=[Tool(
+        tools = [Tool(
             name=TOOL_NAME, description="Read the authenticated owner's completed focus session facts.",
             input_schema=SESSION_INPUT_SCHEMA,
             output_schema=FocusToolResult.model_json_schema(by_alias=True),
             annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False,
                                         idempotent_hint=True, open_world_hint=False),
-        )])
+        )]
+        if get_settings().FOCUS_LONGITUDINAL_ENABLED:
+            tools.append(Tool(name=REPORT_TOOL_NAME, description="Read the authenticated owner's bounded tag report.",
+                input_schema=REPORT_INPUT_SCHEMA, output_schema=FocusReportToolResult.model_json_schema(by_alias=True),
+                annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False,
+                                            idempotent_hint=True, open_world_hint=False)))
+        return ListToolsResult(tools=tools)
 
     async def call_tool(ctx, params):
         args = params.arguments
-        if params.name != TOOL_NAME:
+        if params.name == REPORT_TOOL_NAME:
+            if not get_settings().FOCUS_LONGITUDINAL_ENABLED:
+                result = report_failure("FEATURE_DISABLED")
+            else:
+                try:
+                    scope = report_scope(args)
+                except ValueError:
+                    result = report_failure("INVALID_FIELD")
+                else:
+                    try:
+                        async with sessions() as db:
+                            report = await FocusLongitudinalAnalysis(db).report(owner, scope)
+                        result = FocusReportToolResult(resultVersion="focus-report-mcp-result.v1", ok=True,
+                            report=report, errorCode=None, retryable=False)
+                    except FocusError as exc:
+                        result = report_failure(exc.code, retryable=exc.retryable)
+                    except Exception:
+                        result = report_failure("SERVER_UNAVAILABLE", retryable=True)
+        elif params.name != TOOL_NAME:
             result = failure("TOOL_NOT_ALLOWED")
         elif (not isinstance(args, dict) or set(args) != {"session_id"}
               or not valid_session_id(args["session_id"])):
@@ -42,7 +69,7 @@ def create_focus_server(owner: OwnerContext, *, sessions=None):
                 result = failure("SERVER_UNAVAILABLE", retryable=True)
         encoded = encode_result(result)
         if len(encoded.encode("utf-8")) > MAX_OUTPUT_BYTES:
-            result = failure("OUTPUT_TOO_LARGE")
+            result = (report_failure if params.name == REPORT_TOOL_NAME else failure)("OUTPUT_TOO_LARGE")
             encoded = encode_result(result)
         return CallToolResult(content=[TextContent(type="text", text=encoded)],
                               structured_content=result.model_dump(mode="json", by_alias=True),

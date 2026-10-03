@@ -19,8 +19,9 @@ from app.ai.session_lock import session_guard
 from app.ai.summary import maybe_summarize
 from app.ai.tools import TOOL_SPECS, execute_tool
 from app.mcp.focus_contract import FOCUS_TOOL_SPEC, TOOL_NAME
+from app.mcp.focus_contract import REPORT_TOOL_SPEC, REPORT_TOOL_NAME
 from app.services.focus_ingestion import OwnerContext
-from app.schemas.ai import FocusReviewContext
+from app.schemas.ai import FocusReviewContext, FocusAnalysisContext
 
 SESSION_ID = "home"
 MAX_HISTORY = 15
@@ -89,11 +90,13 @@ async def run_chat(
     *,
     focus_owner: OwnerContext | None = None,
     focus_context: FocusReviewContext | None = None,
+    focus_analysis_context: FocusAnalysisContext | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """串行执行同一会话的一轮在线对话。"""
     async with session_guard(session_id):
         async for event in _run_chat_locked(db, user_text, session_id, health_summary,
-                                            focus_owner=focus_owner, focus_context=focus_context):
+                                            focus_owner=focus_owner, focus_context=focus_context,
+                                            focus_analysis_context=focus_analysis_context):
             yield event
 
 
@@ -105,6 +108,7 @@ async def _run_chat_locked(
     *,
     focus_owner: OwnerContext | None = None,
     focus_context: FocusReviewContext | None = None,
+    focus_analysis_context: FocusAnalysisContext | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """执行一轮对话，产出 SSE 事件流。
 
@@ -127,6 +131,16 @@ async def _run_chat_locked(
                 "没有设备 RR 或质量不足时不得生成 HRV、压力或医疗结论；计划结果未知时不得推断完成。"
                 "工具不可用或身份不匹配时明确说明，继续普通对话但不得猜测专注事实。"
             )
+        if focus_analysis_context is not None:
+            system_prompt += (
+                "\n\n【本次标签分析】用户明确选定范围："
+                + json.dumps(focus_analysis_context.model_dump(mode="json"), ensure_ascii=False)
+                + "。必须先调用 get_focus_tag_report，只读此范围；不得扩大日期/标签或读取单会话工具。"
+                "不得修改计划、标签、记忆或自动采纳建议。仅引用报告实际事实、样本量、版本和限制。"
+                "各行为/计划/生理分支独立，ACCUMULATING 为数据积累中，未知/null 不等于零。"
+                "前后段及计划配对差异不证明因果；历史参考不是静息值，不生成压力诊断或医学结论。"
+                "报告不可用或未读取时明确说明，不猜测统计，不切换其他数据源补算。"
+            )
         # 先查历史、再落库、再 append：user 消息先落库的话，_history_messages(limit=15)
         # 会把刚落的当前消息查进来，再 append 一次 → 当前消息在上下文出现两次，
         # AI 每轮都以为"你发了两遍"（DB 清理重复后仍复现，4.42 隐性根因）。
@@ -147,6 +161,16 @@ async def _run_chat_locked(
                 yield _sse_event("tool_result", {"name": TOOL_NAME, "ok": False, "summary": notice})
                 messages[0]["content"] += "\n" + notice
         focus_result_seen = focus_context is None or not tools
+        if focus_analysis_context is not None:
+            settings = get_settings()
+            tools = [REPORT_TOOL_SPEC] if settings.FOCUS_MCP_ENABLED and settings.FOCUS_LONGITUDINAL_ENABLED and focus_owner else []
+            if not tools:
+                code = ("AUTH_REQUIRED" if focus_owner is None else "TOOL_NOT_ALLOWED"
+                        if not settings.FOCUS_MCP_ENABLED else "FEATURE_DISABLED")
+                notice = f"标签报告暂不可用（{code}），可继续普通对话；请勿推断未验证的统计事实。"
+                yield _sse_event("tool_result", {"name": REPORT_TOOL_NAME, "ok": False, "summary": notice})
+                messages[0]["content"] += "\n" + notice
+            focus_result_seen = not tools
         max_rounds = get_settings().AI_MAX_TOOL_ROUNDS
         final_content = ""
         final_thinking = ""
@@ -212,8 +236,9 @@ async def _run_chat_locked(
                     args = {}
                 yield _sse_event("tool", {"name": c["name"], "input": args})
                 result = await execute_tool(db, c["name"], args, focus_owner=focus_owner,
-                                            focus_context=focus_context)
-                if c["name"] == TOOL_NAME:
+                                            focus_context=focus_context,
+                                            focus_analysis_context=focus_analysis_context)
+                if c["name"] == (REPORT_TOOL_NAME if focus_analysis_context is not None else TOOL_NAME):
                     focus_result_seen = True
                 ok = bool(result.get("ok"))
                 summary = result.get("message") or ("" if ok else result.get("error", "失败"))
@@ -232,8 +257,11 @@ async def _run_chat_locked(
             continue
 
         if not focus_result_seen:
-            yield _sse_event("tool_result", {"name": TOOL_NAME, "ok": False,
-                "summary": "模型未读取本次专注摘要；以下回复未验证专注事实，请勿据此推断分数或生理状态。"})
+            yield _sse_event("tool_result", {
+                "name": REPORT_TOOL_NAME if focus_analysis_context is not None else TOOL_NAME, "ok": False,
+                "summary": ("模型未读取本次标签报告；以下回复未验证统计事实，请勿据此推断趋势或关联。"
+                    if focus_analysis_context is not None else
+                    "模型未读取本次专注摘要；以下回复未验证专注事实，请勿据此推断分数或生理状态。")})
 
         if not final_content and not final_thinking:
             yield _sse_event("error", {"message": "AI 没有返回内容"})

@@ -4,7 +4,8 @@ sealed interface FocusCommand {
     data class Start(
         val planId: Long,
         val mainTagId: Long,
-        val targetDurationSec: Long
+        val targetDurationSec: Long,
+        val adviceId: Long? = null
     ) : FocusCommand
 
     data object Pause : FocusCommand

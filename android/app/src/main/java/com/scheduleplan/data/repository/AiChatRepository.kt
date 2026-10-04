@@ -134,10 +134,12 @@ class AiChatRepository @Inject constructor(
     }
 
     fun sendMessage(sessionId: String = SESSION_ID, message: String,
-        focusContext: FocusReviewContext? = null): Flow<AiEvent> = flow {
+        focusContext: FocusReviewContext? = null,
+        analysisContext: com.scheduleplan.data.focus.FocusAnalysisContext? = null): Flow<AiEvent> = flow {
         // A selected review uses authenticated backend facts, not unrelated local health data.
-        val health = if (focusContext == null) healthContextBuilder.build() else null
-        emitAll(aiChatClient.streamChat(sessionId, message, health, focusContext))
+        require(focusContext == null || analysisContext == null)
+        val health = if (focusContext == null && analysisContext == null) healthContextBuilder.build() else null
+        emitAll(aiChatClient.streamChat(sessionId, message, health, focusContext, analysisContext))
     }
 
     /** 离线直连：本地历史 + 瘦身 system prompt，直接调 DeepSeek。 */

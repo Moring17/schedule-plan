@@ -60,6 +60,7 @@ enum class DrawerDestination {
     PLAN_SEARCH,
     PLAN_CREATE,
     PLAN_TAGS,
+    FOCUS_REPORT,
     HEALTH_SYNC,
     HEALTH_TREND,
     WHISPERS,

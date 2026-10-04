@@ -6,6 +6,7 @@ import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.focus.FocusReviewContext
 import com.scheduleplan.data.focus.FocusReviewContextProvider
 import com.scheduleplan.data.focus.FocusReviewState
+import com.scheduleplan.data.focus.FocusAnalysisContext
 import com.scheduleplan.data.ai.OfflinePromptBuilder
 import com.scheduleplan.data.prefs.AiDirectSettings
 import com.scheduleplan.data.prefs.AiRouteMode
@@ -51,12 +52,22 @@ class ChatViewModel @Inject constructor(
     private var reviewSessionId: Long? = null
     private var reviewJob: Job? = null
 
+    /** Scope selection only prepares a draft; the existing send button is the sole trigger. */
+    fun selectFocusAnalysis(context: FocusAnalysisContext) {
+        if (sendJob?.isActive == true || _uiState.value.focusAnalysis == context) return
+        context.validated()
+        reviewJob?.cancel()
+        reviewSessionId = null
+        _uiState.update { it.copy(focusReview = null, focusAnalysis = context, focusToolNotice = null,
+            input = "请先读取所选标签与日期范围的专注报告，再解释行为、计划和生理的独立可用状态、样本量与缺测。只讨论报告中的候选建议，不做因果或医学结论，不修改计划或标签。") }
+    }
+
     /** Prepare a draft only. Room completion unlocks sending; it never triggers a request. */
     fun selectFocusReview(localSessionId: Long) {
         if (reviewSessionId == localSessionId || sendJob?.isActive == true) return
         reviewSessionId = localSessionId
         reviewJob?.cancel()
-        _uiState.update { it.copy(focusReview = FocusReviewState(), focusToolNotice = null,
+        _uiState.update { it.copy(focusReview = FocusReviewState(), focusAnalysis = null, focusToolNotice = null,
             input = "复盘本次专注：请先读取本次会话摘要，说明行为评分、数据质量和休息建议；缺失数据请明确说明，不修改计划或标签。") }
         reviewJob = viewModelScope.launch {
             focusReviewProvider.observe(localSessionId).collect { state ->
@@ -142,6 +153,7 @@ class ChatViewModel @Inject constructor(
         if (sendJob?.isActive == true) return
         if (!_uiState.value.canSend) return
         val focusContext = _uiState.value.focusReview?.context
+        val analysisContext = _uiState.value.focusAnalysis
         val text = _uiState.value.input.trim()
         if (text.isEmpty()) return
         lastSentText = text
@@ -159,7 +171,7 @@ class ChatViewModel @Inject constructor(
         sendJob = viewModelScope.launch {
             try {
                 // Focus MCP exists only on the authenticated backend, even in DIRECT/AUTO mode.
-                val useDirect = focusContext == null && shouldGoDirect()
+                val useDirect = focusContext == null && analysisContext == null && shouldGoDirect()
                 _uiState.update { it.copy(direct = useDirect) }
                 if (useDirect && !directSettings.usable) {
                     _uiState.update {
@@ -171,7 +183,7 @@ class ChatViewModel @Inject constructor(
                     }
                     return@launch
                 }
-                if (useDirect) sendViaDirect(text) else sendViaBackend(text, focusContext)
+                if (useDirect) sendViaDirect(text) else sendViaBackend(text, focusContext, analysisContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -188,11 +200,11 @@ class ChatViewModel @Inject constructor(
         AiRouteMode.AUTO -> directSettings.usable && !probeBackend()
     }
 
-    private suspend fun sendViaBackend(text: String, focusContext: FocusReviewContext?) {
+    private suspend fun sendViaBackend(text: String, focusContext: FocusReviewContext?, analysisContext: FocusAnalysisContext?) {
         repository.insertMessage(role = "user", content = text)
         val content = StringBuilder()
         val thinking = StringBuilder()
-        repository.sendMessage(message = text, focusContext = focusContext).collect { event ->
+        repository.sendMessage(message = text, focusContext = focusContext, analysisContext = analysisContext).collect { event ->
             when (event) {
                 is AiEvent.Thinking -> {
                     thinking.append(event.text)
@@ -329,6 +341,7 @@ class ChatViewModel @Inject constructor(
 
     private fun toolLabel(name: String): String = when (name) {
         "get_focus_session_summary" -> "正在读取本次专注摘要…"
+        "get_focus_tag_report" -> "正在读取所选标签报告…"
         "list_plans" -> "正在查看计划…"
         "create_plan" -> "正在安排计划…"
         "complete_plan" -> "正在完成计划…"

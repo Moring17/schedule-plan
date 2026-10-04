@@ -7,6 +7,7 @@ import com.google.gson.JsonParser
 import com.scheduleplan.BuildConfig
 import com.scheduleplan.data.ai.*
 import com.scheduleplan.data.focus.FocusReviewContextProvider
+import com.scheduleplan.data.focus.FocusReportScope
 import com.scheduleplan.data.health.*
 import com.scheduleplan.data.local.AppDatabase
 import com.scheduleplan.data.local.dao.*
@@ -38,7 +39,10 @@ class FocusReviewChatIntegrationTest {
     @Before fun setUp() { Dispatchers.setMain(Dispatchers.Unconfined) }
     @After fun tearDown() { Dispatchers.resetMain() }
 
-    @Test fun `review prepares draft waits for sync uses backend and restores send after error`() = runBlocking {
+    @Test fun `review prepares draft waits for sync uses backend and restores send after error`() = exercise(false)
+    @Test fun `range prepares draft never auto sends or uses direct and retains scope on retry`() = exercise(true)
+
+    private fun exercise(rangeMode: Boolean) = runBlocking {
         val context = mock(Context::class.java)
         `when`(context.applicationContext).thenReturn(context)
         `when`(context.filesDir).thenReturn(files.root)
@@ -71,6 +75,7 @@ class FocusReviewChatIntegrationTest {
                     .body(("event: tool_result\ndata: {\"name\":\"get_focus_session_summary\",\"ok\":false," +
                         "\"summary\":\"专注数据暂不可用（MCP_TIMEOUT）\"}\n\n" +
                         "event: delta\ndata: {\"text\":\"保留这段回复\"}\n\n" + ending)
+                        .replace("get_focus_session_summary", if (rangeMode) "get_focus_tag_report" else "get_focus_session_summary")
                         .toResponseBody("text/event-stream".toMediaType())).build()
             } else Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(503).message("isolated")
                 .body("{}".toResponseBody("application/json".toMediaType())).build()
@@ -92,13 +97,20 @@ class FocusReviewChatIntegrationTest {
         val model = ChatViewModel(repository, features, directPrefs, ThemePreferences(context),
             OfflinePromptBuilder(features, plans, healthPrefs, health, context), FocusReviewContextProvider(db))
         try {
-            model.selectFocusReview(7)
-            assertFalse(model.uiState.value.canSend)
-            assertTrue(model.uiState.value.input.contains("复盘本次专注"))
-            model.send()
-            assertTrue(requests.isEmpty())
-            sync.value = sync.value.copy(state = "COMPLETE", serverSessionId = 901)
-            withTimeout(5_000) { model.uiState.first { it.focusReview?.context != null } }
+            val scope = FocusReportScope.last28Days(listOf(3L), java.time.LocalDate.parse("2026-10-03"))
+            if (rangeMode) {
+                model.selectFocusAnalysis(scope.chatContext())
+                assertNull(model.uiState.value.focusReview)
+                assertTrue(model.uiState.value.canSend)
+            } else {
+                model.selectFocusReview(7)
+                assertFalse(model.uiState.value.canSend)
+                assertTrue(model.uiState.value.input.contains("复盘本次专注"))
+                model.send()
+                assertTrue(requests.isEmpty())
+                sync.value = sync.value.copy(state = "COMPLETE", serverSessionId = 901)
+                withTimeout(5_000) { model.uiState.first { it.focusReview?.context != null } }
+            }
             assertTrue(requests.isEmpty()) // Entry and sync completion never auto-send.
             val draft = model.uiState.value.input
             model.send()
@@ -108,7 +120,13 @@ class FocusReviewChatIntegrationTest {
             assertEquals("专注数据暂不可用（MCP_TIMEOUT）", failed.focusToolNotice)
             assertEquals("保留这段回复", failed.streaming?.content ?: failed.messages.lastOrNull()?.content)
             val body = JsonParser.parseString(requests.single()).asJsonObject
-            assertEquals(901L, body["focus_context"].asJsonObject["server_session_id"].asLong)
+            if (rangeMode) {
+                assertFalse(body.has("focus_context"))
+                val selected = body["focus_analysis_context"].asJsonObject
+                assertEquals(3L, selected["primary_tag_ids"].asJsonArray.single().asLong)
+                assertEquals(scope.dateFrom, selected["date_from"].asString)
+                assertEquals(scope.dateTo, selected["date_to"].asString)
+            } else assertEquals(901L, body["focus_context"].asJsonObject["server_session_id"].asLong)
             assertFalse(body.has("health_summary"))
             // Wait for failure persistence to finish, then retry through the same public send entry.
             withTimeout(5_000) { model.uiState.first { it.messages.any { row -> row.role == "assistant" } } }
@@ -116,6 +134,8 @@ class FocusReviewChatIntegrationTest {
             val done = withTimeout(5_000) { model.uiState.first { requests.size == 2 && it.connection == ChatConnection.IDLE } }
             assertEquals("专注数据暂不可用（MCP_TIMEOUT）", done.focusToolNotice)
             assertEquals("", done.input)
+            if (rangeMode) assertEquals(body["focus_analysis_context"],
+                JsonParser.parseString(requests.last()).asJsonObject["focus_analysis_context"])
         } finally { model.viewModelScope.cancel() }
     }
 

@@ -98,6 +98,7 @@ fun NavGraph(
                 onStartFocus = {
                     navController.navigateOnce(Screen.FocusConfig.createRoute())
                 },
+                onOpenFocusReport = { navController.navigateOnce(Screen.FocusReport.route) },
                 requestedTab = requestedMainTab,
                 onRequestedTabConsumed = onMainTabHandled
             )
@@ -168,7 +169,8 @@ fun NavGraph(
                 navArgument("planId") {
                     type = NavType.LongType
                     defaultValue = 0L
-                }
+                },
+                navArgument("adviceId") { type = NavType.LongType; defaultValue = 0L }
             )
         ) {
             FocusConfigScreen(
@@ -191,6 +193,11 @@ fun NavGraph(
                 onExit = navController::popBackStackSafely,
                 onReviewSession = { navController.navigateOnce(Screen.FocusReview.createRoute(it)) }
             )
+        }
+
+        composable(Screen.FocusReport.route) {
+            com.scheduleplan.ui.screens.focus.FocusReportScreen(onBack = navController::popBackStackSafely,
+                onUseAdvice = { navController.navigateOnce(Screen.FocusConfig.createRoute(adviceId = it)) })
         }
 
         composable(

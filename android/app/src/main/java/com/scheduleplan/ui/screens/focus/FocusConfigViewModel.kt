@@ -43,7 +43,8 @@ data class FocusConfigUiState(
     val isCreatingTag: Boolean = false,
     val userSelectedTag: Boolean = false,
     val isStarting: Boolean = false,
-    val startedSessionId: Long? = null
+    val startedSessionId: Long? = null,
+    val advice: com.scheduleplan.data.focus.FocusAdviceView? = null
 ) {
     val selectedPlan: Plan? get() = plans.firstOrNull { it.id == selectedPlanId }
     val selectedMainTag: Tag? get() = tags.firstOrNull { it.id == selectedMainTagId }
@@ -54,7 +55,9 @@ class FocusConfigViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val planRepository: PlanRepository,
     private val tagRepository: TagRepository,
-    private val focusSessionController: FocusSessionController
+    private val focusSessionController: FocusSessionController,
+    private val adviceStore: com.scheduleplan.data.focus.RoomFocusAdviceStore,
+    private val database: com.scheduleplan.data.local.AppDatabase
 ) : ViewModel() {
     private val routePlanId = savedStateHandle.get<Long>(ROUTE_PLAN_ID)?.takeIf { it > 0L }
     private var routePlanValidationReported = false
@@ -66,7 +69,7 @@ class FocusConfigViewModel @Inject constructor(
         val tagId = savedStateHandle.get<Long>(KEY_PENDING_TAG_ID)
         val durationSec = savedStateHandle.get<Long>(KEY_PENDING_DURATION_SEC)
         if (tagId != null && durationSec != null) {
-            FocusStartRequest(planId, tagId, durationSec)
+            FocusStartRequest(planId, tagId, durationSec, savedStateHandle.get<Long>(KEY_PENDING_ADVICE_ID))
         } else {
             null
         }
@@ -88,6 +91,20 @@ class FocusConfigViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            val adviceId = savedState.get<Long>("adviceId")?.takeIf { it > 0 }
+            if (adviceId != null && savedState.get<Boolean>(KEY_ADVICE_REMOVED) != true) {
+                try {
+                    val choice = adviceStore.localAdvice(adviceId)
+                    val localTag = choice?.let { database.tagDao().getTagByServerId(it.candidate.evidenceRef.primaryTagId) }
+                    if (choice != null && choice.state in setOf("ACCEPTED", "APPLIED") && localTag != null) {
+                        _uiState.update { it.copy(advice = choice,
+                            selectedMainTagId = it.selectedMainTagId ?: localTag.id, userSelectedTag = true,
+                            durationOption = if (savedState.get<String>(KEY_DURATION_OPTION) == null && choice.candidate.parameter != null)
+                                FocusDurationOption.entries.first { option -> option.presetMinutes == choice.candidate.parameter } else it.durationOption) }
+                    } else _uiState.update { it.copy(message = "建议或服务端标签映射不可用，未关联建议。") }
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { _uiState.update { it.copy(message = "建议暂不可读，未关联建议。") } }
+            }
             combine(
                 planRepository.getAllPlans(),
                 tagRepository.getAllTags(),
@@ -138,9 +155,9 @@ class FocusConfigViewModel @Inject constructor(
             val suggestedTag = FocusConfigPolicy.recommendTag(plan, previous.tags)
             previous.copy(
                 selectedPlanId = plan?.id,
-                selectedMainTagId = suggestedTag?.id,
+                selectedMainTagId = if (previous.advice != null) previous.selectedMainTagId else suggestedTag?.id,
                 suggestedTagId = suggestedTag?.id,
-                userSelectedTag = false,
+                userSelectedTag = previous.advice != null,
                 preparedRequest = null,
                 message = null
             )
@@ -300,6 +317,13 @@ class FocusConfigViewModel @Inject constructor(
         _uiState.update { it.copy(startedSessionId = null) }
     }
 
+    fun removeAdvice() {
+        if (_uiState.value.isStarting) return
+        savedState[KEY_ADVICE_REMOVED] = true
+        _uiState.update { it.copy(advice = null, preparedRequest = null) }
+        clearPreparedRequest()
+    }
+
     fun consumeMessage() {
         _uiState.update { it.copy(message = null) }
     }
@@ -323,11 +347,18 @@ class FocusConfigViewModel @Inject constructor(
     }
 
     private fun prepareStart(request: FocusStartRequest) {
+        val choice = _uiState.value.advice
+        if (choice?.candidate?.kind == "TRY_TARGET_DURATION" &&
+            request.targetDurationSec != choice.candidate.parameter!! * 60L) {
+            showMessage("目标时长与建议不同，请先移除建议关联或恢复建议时长")
+            return
+        }
         savedState[KEY_PENDING_PLAN_ID] = request.planId
         savedState[KEY_PENDING_TAG_ID] = request.mainTagId
         savedState[KEY_PENDING_DURATION_SEC] = request.targetDurationSec
+        savedState[KEY_PENDING_ADVICE_ID] = choice?.id
         _uiState.update {
-            it.copy(isStarting = true, preparedRequest = request, message = null)
+            it.copy(isStarting = true, preparedRequest = request.copy(adviceId = choice?.id), message = null)
         }
     }
 
@@ -337,7 +368,8 @@ class FocusConfigViewModel @Inject constructor(
                 FocusCommand.Start(
                     planId = request.planId,
                     mainTagId = request.mainTagId,
-                    targetDurationSec = request.targetDurationSec
+                    targetDurationSec = request.targetDurationSec,
+                    adviceId = request.adviceId
                 )
             )) {
                 is FocusCommandResult.Success -> {
@@ -376,6 +408,7 @@ class FocusConfigViewModel @Inject constructor(
         savedState[KEY_PENDING_PLAN_ID] = null
         savedState[KEY_PENDING_TAG_ID] = null
         savedState[KEY_PENDING_DURATION_SEC] = null
+        savedState[KEY_PENDING_ADVICE_ID] = null
     }
 
     private fun persistSelections() {
@@ -398,5 +431,7 @@ class FocusConfigViewModel @Inject constructor(
         const val KEY_PENDING_PLAN_ID = "focus_pending_plan_id"
         const val KEY_PENDING_TAG_ID = "focus_pending_tag_id"
         const val KEY_PENDING_DURATION_SEC = "focus_pending_duration_sec"
+        const val KEY_PENDING_ADVICE_ID = "focus_pending_advice_id"
+        const val KEY_ADVICE_REMOVED = "focus_advice_removed"
     }
 }

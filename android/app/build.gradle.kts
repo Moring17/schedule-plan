@@ -35,6 +35,7 @@ val reviewBackendEnabled = providers.gradleProperty("reviewBackendEnabled")
 val focusSyncEnabled = providers.gradleProperty("focusSyncEnabled").orNull?.toBooleanStrict() ?: false
 val focusRawSyncEnabled = providers.gradleProperty("focusRawSyncEnabled").orNull?.toBooleanStrict() ?: false
 val focusPlanOutcomeEnabled = providers.gradleProperty("focusPlanOutcomeEnabled").orNull?.toBooleanStrict() ?: false
+val focusLongitudinalEnabled = providers.gradleProperty("focusLongitudinalEnabled").orNull?.toBooleanStrict() ?: false
 
 plugins {
     id("com.android.application")
@@ -60,6 +61,7 @@ android {
         buildConfigField("boolean", "FOCUS_SYNC_ENABLED", focusSyncEnabled.toString())
         buildConfigField("boolean", "FOCUS_RAW_SYNC_ENABLED", focusRawSyncEnabled.toString())
         buildConfigField("boolean", "FOCUS_PLAN_OUTCOME_ENABLED", focusPlanOutcomeEnabled.toString())
+        buildConfigField("boolean", "FOCUS_LONGITUDINAL_ENABLED", focusLongitudinalEnabled.toString())
         buildConfigField("boolean", "REVIEW_BUILD", "false")
         buildConfigField("String", "DEFAULT_USER_REFERENCE", "\"他\"")
         buildConfigField("String", "DEFAULT_AI_NAME", "\"小棠\"")

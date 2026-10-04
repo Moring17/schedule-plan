@@ -29,6 +29,15 @@ internal object NetworkAccessPolicy {
 @InstallIn(SingletonComponent::class)
 object NetworkModule {
 
+    @Provides @Singleton
+    fun provideFocusReportApi(retrofit: Retrofit, client: OkHttpClient): com.scheduleplan.data.remote.FocusReportApi {
+        val reportClient = client.newBuilder().apply {
+            interceptors().removeAll { it is HttpLoggingInterceptor }
+        }.followRedirects(false).followSslRedirects(false).build()
+        return retrofit.newBuilder().client(reportClient).build()
+            .create(com.scheduleplan.data.remote.FocusReportApi::class.java)
+    }
+
     // 由构建配置注入：local.properties 中 apiBaseUrl 可覆盖
     private const val BASE_URL = BuildConfig.API_BASE_URL
     private val BACKEND_BASE_URL = BASE_URL.toHttpUrl()

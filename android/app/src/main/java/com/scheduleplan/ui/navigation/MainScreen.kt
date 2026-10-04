@@ -60,6 +60,7 @@ fun MainScreen(
     onOpenHealthTrend: () -> Unit,
     onOpenTagManage: () -> Unit,
     onStartFocus: () -> Unit,
+    onOpenFocusReport: () -> Unit = {},
     requestedTab: AppMainTab? = null,
     onRequestedTabConsumed: () -> Unit = {}
 ) {
@@ -88,6 +89,7 @@ fun MainScreen(
 
     val drawerItems = when (selectedTab) {
         AppMainTab.PLAN -> listOf(
+            AppDrawerItem("专注报告", "按标签查看范围报告与候选建议", Icons.Outlined.Timeline, DrawerDestination.FOCUS_REPORT),
             AppDrawerItem("同步", "查看计划同步状态与待补推内容", Icons.Outlined.Sync, DrawerDestination.PLAN_SYNC),
             AppDrawerItem("搜索", "按关键词、状态和标签查找计划", Icons.Filled.Search, DrawerDestination.PLAN_SEARCH),
             AppDrawerItem("创建", "新建一个计划", Icons.Filled.Add, DrawerDestination.PLAN_CREATE),
@@ -127,6 +129,7 @@ fun MainScreen(
         onDrawerDestination = { destination ->
             when (destination) {
                 DrawerDestination.PLAN_SYNC -> onOpenPlanSync()
+                DrawerDestination.FOCUS_REPORT -> onOpenFocusReport()
                 DrawerDestination.HEALTH_SYNC -> onOpenHealthSync()
                 DrawerDestination.MODEL -> onOpenModelSettings()
                 DrawerDestination.PROACTIVITY -> onOpenProactivity()

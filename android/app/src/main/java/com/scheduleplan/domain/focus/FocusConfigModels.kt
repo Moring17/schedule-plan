@@ -10,7 +10,8 @@ enum class FocusDurationOption(val presetMinutes: Int?) {
 data class FocusStartRequest(
     val planId: Long,
     val mainTagId: Long,
-    val targetDurationSec: Long
+    val targetDurationSec: Long,
+    val adviceId: Long? = null
 )
 
 sealed interface FocusConfigResult {

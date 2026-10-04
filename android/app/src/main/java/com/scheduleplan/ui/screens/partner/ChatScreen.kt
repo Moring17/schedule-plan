@@ -51,13 +51,15 @@ import kotlinx.coroutines.isActive
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel = hiltViewModel(),
-    reviewLocalSessionId: Long? = null
+    reviewLocalSessionId: Long? = null,
+    analysisContext: com.scheduleplan.data.focus.FocusAnalysisContext? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
     LaunchedEffect(reviewLocalSessionId) {
         reviewLocalSessionId?.let(viewModel::selectFocusReview)
     }
+    LaunchedEffect(analysisContext) { analysisContext?.let(viewModel::selectFocusAnalysis) }
     // Keep the existing recovery loop outside the synthetic/testable UI content.
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -178,6 +180,11 @@ fun ChatContent(
         state.focusToolNotice?.let { notice ->
             Text(notice, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
+        }
+        state.focusAnalysis?.let { context ->
+            Text("仅所选服务端标签 ${context.primaryTagIds.joinToString()}；UTC [${context.dateFrom}, ${context.dateTo})。点击发送后才读取后端报告，不使用手机直连。",
+                style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
         }
         InputBar(

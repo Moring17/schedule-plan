@@ -131,6 +131,15 @@ fun FocusConfigScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            uiState.advice?.let { advice ->
+                GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("关联长期建议 #${advice.id}：${advice.candidate.title()}")
+                    Text("这里只预填选择，不自动开始。实际开始才保存关联；结束且同步 COMPLETE 后才请求应用回执。采纳和应用都不证明效果。",
+                        style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = viewModel::removeAdvice, enabled = !uiState.isStarting) { Text("移除建议关联") }
+                }
+            }
+
             if (uiState.activeSession != null) {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Text("已有进行中的专注", style = MaterialTheme.typography.titleMedium)

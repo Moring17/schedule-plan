@@ -44,7 +44,10 @@ class AiChatClient @Inject constructor(
         .build()
 
     fun streamChat(sessionId: String, message: String, healthSummary: String? = null,
-        focusContext: FocusReviewContext? = null): Flow<AiEvent> = callbackFlow {
+        focusContext: FocusReviewContext? = null,
+        analysisContext: com.scheduleplan.data.focus.FocusAnalysisContext? = null): Flow<AiEvent> = callbackFlow {
+        require(focusContext == null || analysisContext == null)
+        analysisContext?.validated()
         val body = gson
             .toJson(
                 buildMap {
@@ -52,6 +55,7 @@ class AiChatClient @Inject constructor(
                     put("message", message)
                     healthSummary?.takeIf { it.isNotBlank() }?.let { put("health_summary", it) }
                     focusContext?.let { put("focus_context", it) }
+                    analysisContext?.let { put("focus_analysis_context", it) }
                 }
             )
             .toRequestBody("application/json".toMediaType())

@@ -106,6 +106,10 @@ class RoomFocusSessionController @Inject constructor(
             snapshot.events.forEach { event ->
                 focusSessionDao.insertEvent(event.toEntity(sessionId))
             }
+            command.adviceId?.let { adviceId ->
+                com.scheduleplan.data.focus.RoomFocusAdviceStore(database).captureStart(adviceId,
+                    requireNotNull(focusSessionDao.getSession(sessionId)).session, tag.serverId)
+            }
             FocusCommandResult.Success(
                 requireNotNull(focusSessionDao.getSession(sessionId)).toDomain()
             )

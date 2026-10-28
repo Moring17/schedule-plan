@@ -119,3 +119,13 @@ backend/
 - 后端仅监听局域网，手机需与电脑连接同一 WiFi 才能访问
 - 业务数据库保存在本机 MySQL；在线 AI 会将选入上下文的数据发送给所配置的模型供应商，启用 ntfy 时推送内容经推送服务传输
 - 同步策略：客户端全量推送，服务端清空重建（当前版本）
+
+## QQ 管理桥接（后端已部署，真机已安装并确认读取）
+
+新增 /api/v1/qq-admin 的10方法白名单路由，复用App X-API-Key，缺共享密钥也拒绝；QQ Bearer仅在服务端受限文件。10-28 15:38正式部署新增3模块并在远端main/config作最小插入，保留其他正式逻辑和依赖，不发布0010或本地整目录。仅重启scheduleplan.service，PID6434→126199；健康/db、未认证401、capabilities/overview认证200、未知query400通过。QQ/网关/MySQL PID及QQ全局/准入/upgrade v8/策略哈希前后不变，未执行QQ写入、模型验收或数据库迁移。
+
+源码及示例默认QQ_ADMIN_ENABLED=false；生产已启用true，QQ_ADMIN_TOKEN_FILE=/etc/scheduleplan-qq-admin/admin-token（0600 scheduleplan:scheduleplan，父目录root:scheduleplan 0750），不放宽QQ目录。私有回退点/var/backups/scheduleplan-qq-admin/20261028-152342，原main/config/.env仅root可读；未做真实回退演练。15:39 Windows原Tailnet HTTPS健康200/无认证401，Clash保持启用，私网维护连接直连。16:23已在PHU110同签名覆盖安装APK，用户确认QQ管理页面正常并能读取配置；生产PATCH真实控制写入尚未验收。
+
+配置示例见 .env.example。实际启用前确认正式服务用户、凭据权限与增量部署范围；不要把 QQ 管理令牌写进 APK、客户端 URL 或日志，不开放任意 URL 代理、发送消息或服务命令。
+
+接口：GET capabilities/overview，PATCH settings/upgrade/targets/{kind}/{id}，GET/PATCH group-auto 与 context，GET participation；会话型接口显式携带 conversation。upgrade/目标/group-auto写入携带对象版本；settings/context没有版本保护，全部写后回读。超时可能已写入，不自动重试或排队。分层状态、影响范围及操作见[QQ移动管理使用说明](../docs/相关方案/QQ移动管理使用说明.md)。

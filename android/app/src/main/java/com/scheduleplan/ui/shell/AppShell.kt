@@ -69,7 +69,8 @@ enum class DrawerDestination {
     PEOPLE,
     MEMORIES,
     MODEL,
-    PROACTIVITY
+    PROACTIVITY,
+    QQ_ADMIN
 }
 
 data class AppDrawerItem(

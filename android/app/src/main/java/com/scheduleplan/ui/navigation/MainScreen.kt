@@ -61,6 +61,7 @@ fun MainScreen(
     onOpenTagManage: () -> Unit,
     onStartFocus: () -> Unit,
     onOpenFocusReport: () -> Unit = {},
+    onOpenQqAdmin: () -> Unit = {},
     requestedTab: AppMainTab? = null,
     onRequestedTabConsumed: () -> Unit = {}
 ) {
@@ -100,6 +101,7 @@ fun MainScreen(
             AppDrawerItem("健康趋势", "查看最近 7 天健康变化", Icons.Outlined.Timeline, DrawerDestination.HEALTH_TREND)
         )
         AppMainTab.PARTNER -> listOf(
+            AppDrawerItem("QQ 管理", "调控群聊功能、记忆与回复", Icons.Filled.Settings, DrawerDestination.QQ_ADMIN),
             AppDrawerItem("悄悄话", "留下一段只属于你们的话", Icons.Outlined.ChatBubble, DrawerDestination.WHISPERS),
             AppDrawerItem("日历", "查看共同事件与心情", Icons.Outlined.CalendarMonth, DrawerDestination.CALENDAR),
             AppDrawerItem("日记", "故事、碎碎念、夜记与摘录", Icons.AutoMirrored.Outlined.MenuBook, DrawerDestination.DIARY),
@@ -128,6 +130,7 @@ fun MainScreen(
         drawerItems = drawerItems,
         onDrawerDestination = { destination ->
             when (destination) {
+                DrawerDestination.QQ_ADMIN -> onOpenQqAdmin()
                 DrawerDestination.PLAN_SYNC -> onOpenPlanSync()
                 DrawerDestination.FOCUS_REPORT -> onOpenFocusReport()
                 DrawerDestination.HEALTH_SYNC -> onOpenHealthSync()

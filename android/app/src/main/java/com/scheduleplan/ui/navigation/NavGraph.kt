@@ -33,6 +33,7 @@ import com.scheduleplan.ui.screens.search.SearchScreen
 import com.scheduleplan.ui.screens.tag.TagManageScreen
 import com.scheduleplan.ui.focus.FocusProtectionController
 import com.scheduleplan.ui.shell.AppMainTab
+import com.scheduleplan.ui.screens.qqadmin.QqAdminScreen
 
 @Composable
 fun NavGraph(
@@ -99,9 +100,14 @@ fun NavGraph(
                     navController.navigateOnce(Screen.FocusConfig.createRoute())
                 },
                 onOpenFocusReport = { navController.navigateOnce(Screen.FocusReport.route) },
+                onOpenQqAdmin = { navController.navigateOnce(Screen.QqAdmin.route) },
                 requestedTab = requestedMainTab,
                 onRequestedTabConsumed = onMainTabHandled
             )
+        }
+
+        composable(Screen.QqAdmin.route) {
+            QqAdminScreen(onBack = navController::popBackStackSafely)
         }
 
         composable(Screen.Whispers.route) {

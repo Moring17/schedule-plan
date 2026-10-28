@@ -14,6 +14,7 @@ sealed class Screen(val route: String) {
     data object ThemeSettings : Screen("theme_settings")
     data object ModelSettings : Screen("model_settings")
     data object Proactivity : Screen("proactivity")
+    data object QqAdmin : Screen("qq_admin")
     data object PlanList : Screen("plan_list")
     data object PlanDetail : Screen("plan_detail/{planId}") {
         fun createRoute(planId: Long) = "plan_detail/$planId"

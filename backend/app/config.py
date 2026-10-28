@@ -85,6 +85,9 @@ class Settings(BaseSettings):
     # 访问护栏（风险清单 R-02/R-04）
     # 共享密钥：为空 = 不启用鉴权（兼容未升级客户端）；配置后缺失/错误一律拒绝
     API_SHARED_KEY: str = ""
+    # Optional QQ administration bridge. QQ bearer is provisioned server-side only.
+    QQ_ADMIN_ENABLED: bool = False
+    QQ_ADMIN_TOKEN_FILE: str = ""
     # CORS 允许来源：逗号分隔；为空 = 通用放行（兼容现状）。建议收敛为实际来源
     CORS_ALLOW_ORIGINS: str = ""
     # 速率限制（每客户端 IP 每分钟次数）：0 表示不限

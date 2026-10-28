@@ -14,7 +14,7 @@ from app.config import get_settings
 from app.database import AsyncSessionLocal, engine
 from app.ai.heartbeat import run_heartbeat
 from app.ai.memory import backfill_embeddings
-from app.routers import ai, focus, plans, stats, sync, tags
+from app.routers import ai, focus, plans, stats, sync, tags, qq_admin
 from app.services.focus_ingestion import FocusError
 from app.services.focus_retention import FocusRawRetentionModule
 from app.security import api_key_middleware
@@ -156,6 +156,7 @@ app.include_router(stats.router)
 app.include_router(sync.router)
 app.include_router(ai.router)
 app.include_router(focus.router)
+app.include_router(qq_admin.router)
 app.add_exception_handler(FocusError, focus.focus_error_handler)
 
 

@@ -67,10 +67,11 @@ fun QqAdminScreen(onBack: () -> Unit, viewModel: QqAdminViewModel = hiltViewMode
                         state.available == false -> "管理未配置"; else -> "已连接" })
                     Text("QQ 服务：" + status(overview?.bool("serviceReachable")))
                     val gateway = overview?.objectOrNull("gateway")
-                    Text("QQ 账号：" + when (gateway?.bool("online")) { true -> "在线"; false -> "离线"; null -> "未知" })
-                    Text("回复处理：" + when(overview?.objectOrNull("runtime")?.bool("globalBusy")) { true -> "忙碌"; false -> "空闲"; null -> "未知" })
-                    Text("最近快照：${overview?.string("fetchedAt") ?: "尚未读取"}", style = MaterialTheme.typography.bodySmall)
-                    if (overview?.getAsJsonArray("errors")?.isEmpty == false) Text("部分配置读取失败，相关操作已禁用。")
+                    val scoped = state.runtime?.takeIf { it.conversation == state.selectedKey }
+                    Text("网关事件连接：" + when (scoped?.gatewayConnected ?: gateway?.bool("connected")) { true -> "已连接"; false -> "已断开"; null -> "未知" })
+                    Text("QQ 账号：" + when (scoped?.qqOnline ?: gateway?.bool("online")) { true -> "在线"; false -> "离线"; null -> "未知" })
+                    Text("状态快照：${scoped?.observedAt ?: overview?.string("fetchedAt") ?: "尚未读取"}", style = MaterialTheme.typography.bodySmall)
+                    if (overview?.getAsJsonArray("errors")?.isEmpty == false) Text("部分概览读取失败；缺失状态显示为未知，未读到有效配置的组不可保存。")
                     if (!state.fresh && overview != null) Text("以上为旧快照，请先刷新。", color = MaterialTheme.colorScheme.error)
                     state.message?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     if (state.loading || state.writing) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -104,6 +105,7 @@ fun QqAdminScreen(onBack: () -> Unit, viewModel: QqAdminViewModel = hiltViewMode
                     }
                 }
             }
+            item { QqRuntimeCard(state) }
             listOf(QqSection.GLOBAL, QqSection.TARGET, QqSection.UPGRADE).forEach { section -> item {
                 QqFormCard(section, state, viewModel, onSave = { save = section }, onAdopt = { adopt = section })
             } }
@@ -244,6 +246,39 @@ private fun QqCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, style = MaterialTheme.typography.titleMedium); content()
     } }
+}
+
+@Composable
+private fun QqRuntimeCard(state: QqAdminUiState) {
+    QqCard("当前会话运行状态") {
+        val target = state.targets.firstOrNull { it.key == state.selectedKey }
+        Text(target?.let { "${it.name} · ${it.key}" } ?: state.selectedKey ?: "尚未选择会话")
+        when {
+            !state.fresh -> Text("状态已过期，请刷新服务器状态。")
+            state.runtimeLoading -> { Text("正在读取当前会话…"); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            state.runtimeFailure != null -> Text(qqRuntimeReadFailure(state.runtimeFailure), color = MaterialTheme.colorScheme.error)
+            state.runtime?.conversation == state.selectedKey && state.runtime != null -> {
+                val runtime = state.runtime
+                Text("回复任务：" + if (runtime.busy) "处理中" else "空闲")
+                val settings = state.forms[QqSection.GLOBAL]?.remote
+                val access = state.forms[QqSection.TARGET]?.remote
+                when {
+                    settings?.get("replyPaused") == "true" -> Text("全局回复已暂停。")
+                    access?.get("enabled") == "false" -> Text("此会话接入已关闭。")
+                    access?.get("paused") == "true" -> Text("此会话回复已暂停。")
+                }
+                val errors = listOf("最近回复错误" to runtime.lastError, "最近历史读取错误" to runtime.historyError,
+                    "最近记忆维护错误" to runtime.memoryError).filter { it.second != null }
+                if (errors.isEmpty()) Text("未记录最近处理错误；在线或空闲不代表已经完成收发验收。", style = MaterialTheme.typography.bodySmall)
+                errors.forEach { (label, code) ->
+                    Text("$label：${qqRuntimeErrorText(requireNotNull(code))}", color = MaterialTheme.colorScheme.error)
+                    Text(code!!, style = MaterialTheme.typography.bodySmall)
+                }
+                Text("会话采集时间：${runtime.observedAt}", style = MaterialTheme.typography.bodySmall)
+            }
+            else -> Text("当前会话状态不可用，请刷新；不会用默认私聊状态替代。")
+        }
+    }
 }
 
 @Composable

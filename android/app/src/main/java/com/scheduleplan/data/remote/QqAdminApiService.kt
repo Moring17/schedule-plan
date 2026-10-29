@@ -12,6 +12,7 @@ interface QqAdminApiService {
     @GET("qq-admin/capabilities") suspend fun capabilities(): Response<JsonObject>
     @GET("qq-admin/overview")
     suspend fun overview(): Response<JsonObject>
+    @GET("qq-admin/runtime") suspend fun runtime(@Query("conversation") scope: String): Response<JsonObject>
     @PATCH("qq-admin/settings") suspend fun settings(@Body body: JsonObject): Response<JsonObject>
     @PATCH("qq-admin/upgrade") suspend fun upgrade(@Body body: JsonObject): Response<JsonObject>
     @PATCH("qq-admin/targets/{kind}/{id}")

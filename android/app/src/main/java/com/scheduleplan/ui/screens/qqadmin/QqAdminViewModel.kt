@@ -30,6 +30,9 @@ data class QqAdminUiState(
     val details: Map<QqSection, JsonObject> = emptyMap(),
     val participation: JsonObject? = null,
     val participationLoading: Boolean = false,
+    val runtime: QqRuntimeSnapshot? = null,
+    val runtimeLoading: Boolean = false,
+    val runtimeFailure: String? = null,
     val message: String? = null
 ) {
     val dirty get() = forms.values.any { it.dirty }
@@ -43,10 +46,12 @@ class QqAdminViewModel @Inject constructor(private val gateway: QqAdminGateway) 
     private var loadingJob: Job? = null
     private val detailJobs = mutableMapOf<QqSection, Job>()
     private var participationJob: Job? = null
+    private var runtimeJob: Job? = null
 
     private fun cancelDetails() {
         detailJobs.values.forEach { it.cancel() }; detailJobs.clear()
         participationJob?.cancel()
+        runtimeJob?.cancel()
     }
 
     init { refresh() }
@@ -55,7 +60,8 @@ class QqAdminViewModel @Inject constructor(private val gateway: QqAdminGateway) 
         if (!state.value.writing) {
             ++generation; loadingJob?.cancel(); cancelDetails()
         }
-        state.update { it.copy(fresh = false, reading = emptySet(), participationLoading = false, loading = false) }
+        state.update { it.copy(fresh = false, reading = emptySet(), participationLoading = false, loading = false,
+            runtime = null, runtimeLoading = false, runtimeFailure = null) }
     }
 
     fun refresh() {
@@ -64,7 +70,8 @@ class QqAdminViewModel @Inject constructor(private val gateway: QqAdminGateway) 
         loadingJob?.cancel()
         cancelDetails()
         state.update { it.copy(loading = true, fresh = false, reading = emptySet(), ready = emptySet(),
-            details = emptyMap(), participation = null, participationLoading = false, message = null) }
+            details = emptyMap(), participation = null, participationLoading = false, message = null,
+            runtime = null, runtimeLoading = false, runtimeFailure = null) }
         loadingJob = viewModelScope.launch {
             try {
                 val capabilities = gateway.capabilities()
@@ -78,9 +85,9 @@ class QqAdminViewModel @Inject constructor(private val gateway: QqAdminGateway) 
                 // Never attach an existing scoped draft to a different target after refresh.
                 val selected = state.value.selectedKey ?: targets?.firstOrNull { it.group }?.key ?: targets?.firstOrNull()?.key
                 val forms = QqForms.overview(value, selected)
-                if (current == generation) state.update { it.copy(loading = false, available = true, fresh = true,
+                if (current == generation) { state.update { it.copy(loading = false, available = true, fresh = true,
                     overview = value, targets = targets.orEmpty(), selectedKey = selected,
-                    forms = merge(it.forms, forms), ready = forms.keys) }
+                    forms = merge(it.forms, forms), ready = forms.keys) }; loadRuntime() }
             } catch (error: CancellationException) { throw error
             } catch (error: Exception) {
                 if (current == generation) state.update { it.copy(loading = false, fresh = false, message =
@@ -102,7 +109,32 @@ class QqAdminViewModel @Inject constructor(private val gateway: QqAdminGateway) 
         ++generation; cancelDetails()
         val forms = QqForms.overview(requireNotNull(old.overview), key)
         state.update { it.copy(selectedKey = key, forms = merge(it.forms - scoped, forms), ready = forms.keys,
-            reading = emptySet(), details = emptyMap(), participation = null, participationLoading = false, message = null) }
+            reading = emptySet(), details = emptyMap(), participation = null, participationLoading = false, message = null,
+            runtime = null, runtimeLoading = false, runtimeFailure = null) }
+        loadRuntime()
+    }
+
+    private fun loadRuntime() {
+        val old = state.value
+        val scope = old.selectedKey ?: return
+        if (!old.fresh || old.writing || old.targets.none { it.key == scope }) return
+        val current = generation
+        runtimeJob?.cancel()
+        state.update { it.copy(runtime = null, runtimeLoading = true, runtimeFailure = null) }
+        runtimeJob = viewModelScope.launch {
+            try {
+                val value = QqRuntimeSnapshot.parse(gateway.runtime(scope), scope)
+                if (current == generation && state.value.selectedKey == scope) state.update {
+                    it.copy(runtime = value, runtimeLoading = false, runtimeFailure = null)
+                }
+            } catch (error: CancellationException) { throw error
+            } catch (error: Exception) {
+                if (current == generation && state.value.selectedKey == scope) state.update {
+                    it.copy(runtime = null, runtimeLoading = false,
+                        runtimeFailure = (error as? QqAdminFailure)?.code ?: "QQ_ADMIN_INVALID_RESPONSE")
+                }
+            }
+        }
     }
 
     fun loadAdvanced(section: QqSection) {
@@ -191,7 +223,8 @@ class QqAdminViewModel @Inject constructor(private val gateway: QqAdminGateway) 
             state.update { it.copy(message = error.message) }; return
         }
         ++generation; cancelDetails()
-        state.update { it.copy(writing = true, reading = emptySet(), participationLoading = false, message = null) }
+        state.update { it.copy(writing = true, reading = emptySet(), participationLoading = false, message = null,
+            runtime = null, runtimeLoading = false, runtimeFailure = null) }
         viewModelScope.launch {
             try {
                 val result = gateway.save(section, current.selectedKey, body)
@@ -225,7 +258,7 @@ class QqAdminViewModel @Inject constructor(private val gateway: QqAdminGateway) 
                 state.update { it.copy(fresh = false, blocked = it.blocked + section, message = if (error.uncertain) "写入结果待核对，请刷新；不会自动重试。" else "保存未完成（${error.code}），草稿已保留，请刷新核对。") }
             } catch (_: Exception) {
                 state.update { it.copy(fresh = false, blocked = it.blocked + section, message = "回读格式异常，结果待核对，请刷新。") }
-            } finally { state.update { it.copy(writing = false) } }
+            } finally { state.update { it.copy(writing = false) }; loadRuntime() }
         }
     }
 }

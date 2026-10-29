@@ -228,14 +228,72 @@ class QqAdminViewModelTest {
         assertFalse(model.uiState.value.dirty)
     }
 
+    @Test fun `selected group error is independent of the owner overview`() = runTest {
+        val gateway = FakeGateway().apply {
+            overviewResult.complete(overviewFixture())
+            runtimeResponse = { runtimeFixture(it, "MODEL_TOOL_RESPONSE_INVALID") }
+        }
+        val model = QqAdminViewModel(gateway); advanceUntilIdle()
+        assertEquals(listOf("group:20001"), gateway.runtimeRequests)
+        assertEquals("MODEL_TOOL_RESPONSE_INVALID", model.uiState.value.runtime!!.lastError)
+        assertTrue(model.uiState.value.runtime!!.qqOnline)
+        assertTrue(model.uiState.value.fresh)
+    }
+
+    @Test fun `late runtime response cannot replace a newly selected group`() = runTest {
+        val delayed = CompletableDeferred<JsonObject>()
+        val fixture = overviewFixture().apply {
+            val another = getAsJsonArray("targets")[0].asJsonObject.deepCopy().apply { addProperty("key", "group:20002") }
+            getAsJsonArray("targets").add(another)
+        }
+        val gateway = FakeGateway().apply {
+            overviewResult.complete(fixture)
+            runtimeResponse = { scope -> if (scope == "group:20001") kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { delayed.await() } else runtimeFixture(scope) }
+        }
+        val model = QqAdminViewModel(gateway); advanceUntilIdle()
+        assertTrue(model.uiState.value.runtimeLoading)
+        model.select("group:20002"); advanceUntilIdle()
+        assertEquals("group:20002", model.uiState.value.runtime!!.conversation)
+        delayed.complete(runtimeFixture("group:20001", "MODEL_EMPTY_RESPONSE")); advanceUntilIdle()
+        assertEquals("group:20002", model.uiState.value.runtime!!.conversation)
+        assertNull(model.uiState.value.runtime!!.lastError)
+    }
+
+    @Test fun `old backend runtime unavailability keeps controls usable without owner fallback`() = runTest {
+        val gateway = FakeGateway().apply {
+            overviewResult.complete(overviewFixture())
+            runtimeResponse = { throw QqAdminFailure("QQ_ADMIN_NOT_AVAILABLE", httpStatus = 404) }
+        }
+        val model = QqAdminViewModel(gateway); advanceUntilIdle()
+        assertTrue(model.uiState.value.fresh)
+        assertTrue(QqSection.GLOBAL in model.uiState.value.ready)
+        assertNull(model.uiState.value.runtime)
+        assertEquals("QQ_ADMIN_NOT_AVAILABLE", model.uiState.value.runtimeFailure)
+        model.edit(QqSection.GLOBAL, "replyPaused", "true")
+        assertTrue(model.uiState.value.forms[QqSection.GLOBAL]!!.dirty)
+    }
+
+    @Test fun `wrong scope runtime is rejected instead of showing another conversation`() = runTest {
+        val gateway = FakeGateway().apply {
+            overviewResult.complete(overviewFixture())
+            runtimeResponse = { runtimeFixture("private:10001") }
+        }
+        val model = QqAdminViewModel(gateway); advanceUntilIdle()
+        assertNull(model.uiState.value.runtime)
+        assertEquals("QQ_ADMIN_INVALID_RESPONSE", model.uiState.value.runtimeFailure)
+    }
+
     class FakeGateway : QqAdminGateway {
         var autoResult = CompletableDeferred<JsonObject>()
         var contextResult = CompletableDeferred<JsonObject>()
         var overviewResult = CompletableDeferred<JsonObject>()
+        val runtimeRequests = mutableListOf<String>()
+        var runtimeResponse: suspend (String) -> JsonObject = { runtimeFixture(it) }
         val writes = mutableListOf<Triple<QqSection, String?, JsonObject>>()
         var saveResult = CompletableDeferred<JsonObject>()
         override suspend fun capabilities() = JsonParser.parseString("""{"available":true,"schemaVersion":1}""").asJsonObject
         override suspend fun overview() = overviewResult.await().deepCopy()
+        override suspend fun runtime(scope: String): JsonObject { runtimeRequests += scope; return runtimeResponse(scope) }
         override suspend fun context(scope: String): JsonObject = contextResult.await()
         override suspend fun groupAuto(scope: String): JsonObject = autoResult.await()
         override suspend fun participation(scope: String): JsonObject = error("not requested")
@@ -246,6 +304,13 @@ class QqAdminViewModelTest {
     }
 
     companion object {
+        fun runtimeFixture(scope: String, error: String? = null) = JsonObject().apply {
+            addProperty("conversation", scope); addProperty("observedAt", "2026-10-28T06:00:00Z")
+            add("runtime", JsonObject().apply {
+                add("gateway", JsonObject().apply { addProperty("connected", true); addProperty("online", true) })
+                addProperty("busy", false); addProperty("globalBusy", false); addProperty("lastError", error)
+            })
+        }
         fun overviewFixture() = JsonParser.parseString("""
           {"schemaVersion":1,"fetchedAt":"2026-10-28T06:00:00Z","serviceReachable":true,
            "gateway":{"connected":false,"online":false},

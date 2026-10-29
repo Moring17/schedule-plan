@@ -13,6 +13,7 @@ class QqAdminFailure(val code: String, val uncertain: Boolean = false, val httpS
 interface QqAdminGateway {
     suspend fun capabilities(): JsonObject
     suspend fun overview(): JsonObject
+    suspend fun runtime(scope: String): JsonObject
     suspend fun context(scope: String): JsonObject
     suspend fun groupAuto(scope: String): JsonObject
     suspend fun participation(scope: String): JsonObject
@@ -22,6 +23,7 @@ interface QqAdminGateway {
 class QqAdminRepository(private val api: QqAdminApiService, private val backendEnabled: Boolean) : QqAdminGateway {
     override suspend fun capabilities() = checked { api.capabilities() }
     override suspend fun overview() = checked { api.overview() }
+    override suspend fun runtime(scope: String) = checked { api.runtime(scope.requireScope()) }
     override suspend fun context(scope: String) = checked { api.context(scope.requireScope()) }
     override suspend fun groupAuto(scope: String) = checked { api.groupAuto(scope.requireScope(group = true)) }
     override suspend fun participation(scope: String) = checked { api.participation(scope.requireScope(group = true)) }

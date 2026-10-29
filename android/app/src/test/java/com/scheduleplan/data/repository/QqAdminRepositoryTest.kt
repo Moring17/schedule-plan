@@ -22,6 +22,24 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 class QqAdminRepositoryTest {
+    @Test fun `runtime request carries explicit selected scope and rejects invalid scope locally`() = runBlocking {
+        var calls = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            calls++
+            assertEquals("GET", chain.request().method)
+            assertEquals("/api/v1/qq-admin/runtime", chain.request().url.encodedPath)
+            assertEquals("group:20001", chain.request().url.queryParameter("conversation"))
+            HttpResponse.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("synthetic")
+                .body("""{"code":200,"data":{"conversation":"group:20001"}}""".toResponseBody("application/json".toMediaType())).build()
+        }.build()
+        val api = Retrofit.Builder().baseUrl("https://synthetic.invalid/api/v1/").client(client)
+            .addConverterFactory(GsonConverterFactory.create()).build().create(QqAdminApiService::class.java)
+        val repository = QqAdminRepository(api, true)
+        assertEquals("group:20001", repository.runtime("group:20001").get("conversation").asString)
+        try { repository.runtime("group:bad"); fail("invalid scope must stay local") }
+        catch (error: QqAdminFailure) { assertEquals("CONVERSATION_REQUIRED", error.code) }
+        assertEquals(1, calls)
+    }
     @Test fun `503 Retry After zero cannot replay a control write`() = runBlocking {
         ServerSocket(0, 2, java.net.InetAddress.getLoopbackAddress()).use { server ->
             server.soTimeout = 2000

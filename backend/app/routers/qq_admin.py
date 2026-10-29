@@ -59,7 +59,7 @@ def require_qq_admin_key(request: Request, settings: Settings = Depends(get_sett
     if not expected or not secrets.compare_digest(actual.encode(), expected.encode()):
         raise HTTPException(401, detail={'errorCode': 'AUTH_REQUIRED', 'message': 'AUTH_REQUIRED'},
                             headers={'WWW-Authenticate': 'X-API-Key'})
-    scoped = request.url.path.rsplit('/', 1)[-1] in {'context', 'participation', 'group-auto'}
+    scoped = request.url.path.rsplit('/', 1)[-1] in {'context', 'participation', 'group-auto', 'runtime'}
     allowed = {'conversation'} if scoped else set()
     keys = list(request.query_params.keys())
     if any(key not in allowed or len(request.query_params.getlist(key)) != 1 for key in keys):
@@ -125,6 +125,11 @@ def conversation_scope(value: str, *, group=False):
     if group and not value.startswith('group:'):
         raise HTTPException(400, detail={'errorCode': 'GROUP_REQUIRED'})
     return value
+
+
+@router.get('/runtime')
+async def runtime(conversation: str = '', bridge: QqAdminBridge = Depends(get_bridge)):
+    return await reply(bridge.runtime(conversation_scope(conversation)))
 
 
 @router.get('/group-auto')

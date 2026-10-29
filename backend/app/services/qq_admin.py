@@ -34,7 +34,7 @@ def timestamp():
 
 
 def safe_error(value):
-    return value if value is None or isinstance(value, str) and re.fullmatch(r'(?:MODEL|GATEWAY|REPLY|CONTEXT|UPGRADE|CHAT|GROUP|AUTO|MEDIA|HISTORY)_[A-Z0-9_]{1,55}', value) else 'OTHER'
+    return value if value is None or isinstance(value, str) and re.fullmatch(r'(?:MODEL|GATEWAY|REPLY|CONTEXT|UPGRADE|CHAT|GROUP|AUTO|MEDIA|HISTORY|MEMORY)_[A-Z0-9_]{1,55}', value) else 'OTHER'
 
 
 class QqAdminBridge:
@@ -155,6 +155,26 @@ class QqAdminBridge:
             raise QqAdminError('QQ_ADMIN_UPSTREAM_TIMEOUT', 504, True) from None
         except ValidationError:
             raise QqAdminError('QQ_ADMIN_INVALID_RESPONSE', 502, written) from None
+
+    async def runtime(self, scope):
+        """A scoped read, never the owner's fallback status or private context."""
+        try:
+            async with asyncio.timeout(8), self._client() as client:
+                access = AccessView.model_validate(await self._fetch(client, '/api/v1/access'))
+                if not any(item.key == scope and not item.removed for item in access.items):
+                    raise QqAdminError('NOT_FOUND', 404)
+                value = await self._fetch(client, '/api/v1/status', params={'conversation': scope})
+                target = value.get('conversation')
+                if not isinstance(target, dict) or target.get('key') != scope:
+                    raise QqAdminError('QQ_ADMIN_INVALID_RESPONSE', 502)
+                result = RuntimeView.model_validate(value).model_dump()
+                for field in ['lastError', 'memoryError', 'historyError']:
+                    result[field] = safe_error(result[field])
+                return {'conversation': scope, 'observedAt': timestamp(), 'runtime': result}
+        except TimeoutError:
+            raise QqAdminError('QQ_ADMIN_UPSTREAM_TIMEOUT', 504) from None
+        except ValidationError:
+            raise QqAdminError('QQ_ADMIN_INVALID_RESPONSE', 502) from None
 
     async def update_upgrade(self, body):
         written = False

@@ -104,6 +104,71 @@ def test_settings_save_reads_actual_state_and_works_when_qq_is_offline(tmp_path)
     assert writes == [{'imageReadingEnabled': False}]
 
 
+@pytest.mark.parametrize('scope', ['group:20001', 'private:10001'])
+def test_runtime_reads_selected_conversation_and_sanitizes_errors_without_owner_fallback(tmp_path, scope):
+    seen = []
+    kind, target_id = scope.split(':')
+    target = {**TARGET, 'key': scope, 'kind': kind, 'target_id': target_id}
+    def handler(request):
+        seen.append((request.url.path, str(request.url.query)))
+        assert request.method == 'GET'
+        if request.url.path == '/api/v1/access':
+            return httpx.Response(200, json={'global': GLOBAL, 'items': [target]})
+        assert request.url.path == '/api/v1/status'
+        assert request.url.params['conversation'] == scope
+        return httpx.Response(200, json={
+            'conversation': {**target, 'role_override': 'SENSITIVE_SYNTHETIC_CONTENT'},
+            'gateway': {'connected': True, 'online': True}, 'busy': False, 'globalBusy': False,
+            'lastError': 'MODEL_TOOL_RESPONSE_INVALID', 'memoryError': 'MEMORY_EXTRACTION_FAILED',
+            'historyError': 'GROUP_HISTORY_UNAVAILABLE', 'context': {'prompt': 'SENSITIVE_SYNTHETIC_CONTENT'}})
+    with TestClient(connected_app(tmp_path, handler)) as client:
+        response = client.get('/api/v1/qq-admin/runtime', params={'conversation': scope}, headers=HEADERS)
+    assert response.status_code == 200
+    result = response.json()['data']
+    assert result['conversation'] == scope
+    assert result['runtime']['lastError'] == 'MODEL_TOOL_RESPONSE_INVALID'
+    assert result['runtime']['memoryError'] == 'MEMORY_EXTRACTION_FAILED'
+    assert result['runtime']['historyError'] == 'GROUP_HISTORY_UNAVAILABLE'
+    assert 'SENSITIVE_SYNTHETIC_CONTENT' not in response.text
+    assert len(seen) == 2
+
+
+def test_runtime_requires_app_key_before_any_upstream_request(tmp_path):
+    app = connected_app(tmp_path, lambda _: pytest.fail('unauthenticated request reached upstream'))
+    with TestClient(app) as client:
+        path = '/api/v1/qq-admin/runtime?conversation=group:20001'
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers={'X-API-Key': 'wrong'}).status_code == 401
+        app.dependency_overrides[get_settings]().API_SHARED_KEY = ''
+        assert client.get(path, headers=HEADERS).status_code == 401
+
+
+@pytest.mark.parametrize('query', ['', '?conversation=group:20001&conversation=group:20002', '?conversation=group:20001&url=evil', '?conversation=group:abc'])
+def test_runtime_requires_one_explicit_valid_scope(tmp_path, query):
+    with TestClient(connected_app(tmp_path, lambda _: pytest.fail('invalid scope reached upstream'))) as client:
+        assert client.get('/api/v1/qq-admin/runtime' + query, headers=HEADERS).status_code == 400
+
+
+@pytest.mark.parametrize('target', [None, {**TARGET, 'removed': True}])
+def test_runtime_rejects_unlisted_or_removed_targets(tmp_path, target):
+    def handler(request):
+        assert request.url.path == '/api/v1/access'
+        return httpx.Response(200, json={'global': GLOBAL, 'items': [target] if target else []})
+    with TestClient(connected_app(tmp_path, handler)) as client:
+        result = client.get('/api/v1/qq-admin/runtime?conversation=group:20001', headers=HEADERS)
+    assert result.status_code == 404
+
+
+def test_runtime_rejects_an_upstream_owner_response_for_a_group(tmp_path):
+    def handler(request):
+        if request.url.path == '/api/v1/access': return upstream(request)
+        value = upstream(request).json()
+        value['conversation'] = {'key': 'private:10001'}
+        return httpx.Response(200, json=value)
+    with TestClient(connected_app(tmp_path, handler)) as client:
+        assert client.get('/api/v1/qq-admin/runtime?conversation=group:20001', headers=HEADERS).status_code == 502
+
+
 def test_upgrade_conflict_preserves_http_status_and_does_not_retry(tmp_path):
     writes = []
     def handler(request):
